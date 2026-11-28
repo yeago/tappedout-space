@@ -69,6 +69,11 @@ test('panFor: no neighbours yet, centres on the deck even at zoom 1', async (pag
   assert.deepStrictEqual([tx, ty], [100 - 30 * 100, 50 - 90 * 100]);
 });
 
+test('panFor: zoom 0 (the galaxy) centres on the middle of the whole map', async (page) => {
+  const [tx, ty, k] = await panCase(page, { focusedDeck: { x: 0, y: 0 }, zoomLevel: 0, xValues: [0, 8], yValues: [0, 4] });
+  assert.deepStrictEqual([tx, ty, k], [100 - 100 * 100, 50 - 50 * 100, 100]);
+});
+
 // ---- zoomScaleFor / deckRadiusFor ----------------------------------------------------------------
 // Same easy scales as panFor's cases: map units x10 -> px, viewport 200x100, panFor's k = min(w, h) = 100.
 const zoomCase = async (page, fn, args) => {
@@ -96,6 +101,14 @@ test('zoomScaleFor: zoom 1 fits a widely spread neighbourhood, and the levels st
   for (const zoomLevel of [1, 2, 3, 4, 5]) zs.push(await zoomCase(page, 'zoomScaleFor', { zoomLevel, ...wide }));
   const ratios = zs.slice(1).map((z, i) => z / zs[i]);
   ratios.forEach((r) => assert.ok(Math.abs(r - ratios[0]) < 1e-9, `uneven steps ${ratios}`));
+});
+
+test('zoomScaleFor: zoom 0 (the galaxy) fits the whole map, further out than zoom 1', async (page) => {
+  const wide = { xValues: [1, 5], yValues: [1, 7] };
+  const z0 = await zoomCase(page, 'zoomScaleFor', { zoomLevel: 0, ...wide });
+  const z1 = await zoomCase(page, 'zoomScaleFor', { zoomLevel: 1, ...wide });
+  assert.ok(Math.abs(z0 - 0.92 / 100) < 1e-12, `zoom 0 was ${z0}`); // the whole map (k * z = 0.92) in view
+  assert.ok(z0 < z1);
 });
 
 test('deckRadiusFor: normal radius at usual zooms, larger only when decks would be under 5 px', async (page) => {
@@ -152,6 +165,84 @@ test('loading: an overlay covers the map and swallows clicks and the wheel; one 
   await page.evaluate((slug) => { location.hash = slug + '?zoom=1'; }, OTHER);
   await page.waitForTimeout(500);
   assert.strictEqual(requested.length, 2);
+});
+
+// ---- backdrop stars -----------------------------------------------------------------------------
+test('backdrop: colours by identity in the palette, opacity fades in as you zoom out', async (page) => {
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  const out = await page.evaluate(async () => {
+    const m = await import('/src/backdrop.js');
+    return {
+      colors: ['W', 'U', 'B', 'R', 'G', 'C', 'WU', 'BRG', '', null].map(m.starColor),
+      opacity: [0, 1, 2, 3, 4, 5].map(m.starOpacity),
+    };
+  });
+  assert.deepStrictEqual(out.colors.slice(0, 2), ['var(--mana-w, #dcdcdc)', 'var(--mana-u, #62adf1)']);
+  assert.strictEqual(out.colors[2], '#8a8794'); // black: a visible grey on the night sky
+  assert.deepStrictEqual(out.colors.slice(6, 8), ['var(--mana-m, #c99a3c)', 'var(--mana-m, #c99a3c)']);
+  assert.deepStrictEqual(out.colors.slice(8), ['var(--mana-c, #7a8088)', 'var(--mana-c, #7a8088)']);
+  for (let i = 1; i < 6; i++) assert.ok(out.opacity[i] <= out.opacity[i - 1], 'monotonic');
+  assert.ok(out.opacity[0] > 0.8); // the galaxy view
+  assert.strictEqual(out.opacity[5], 0);
+});
+
+const withBackdrop = (n) => {
+  const json = JSON.parse(FIXTURE);
+  const xs = json.nodes.map((d) => d.x), ys = json.nodes.map((d) => d.y);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const ids = ['W', 'U', 'B', 'R', 'G', 'C', 'UB'];
+  json.backdrop = Array.from({ length: n }, (_, i) => ({
+    x: x0 + (x1 - x0) * (((i * 37) % 101) / 50 - 0.5), y: y0 + (y1 - y0) * (((i * 53) % 103) / 51 - 0.5), c: ids[i % ids.length],
+  }));
+  return JSON.stringify(json);
+};
+
+test('backdrop: drawn behind the decks, visible in the galaxy (zoom 0), hidden at zoom 5, never takes clicks', async (page) => {
+  const body = withBackdrop(300);
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=0`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  const state = () => page.evaluate(() => {
+    const g = document.querySelector('g.backdrop');
+    const view = document.getElementById('view');
+    return {
+      stars: g ? g.querySelectorAll('circle').length : 0,
+      first: g && view.firstElementChild === g,
+      pe: g && getComputedStyle(g).pointerEvents,
+      hidden: g && g.getAttribute('aria-hidden'),
+      opacity: g && Number(g.style.opacity),
+    };
+  });
+  const out = await state();
+  assert.strictEqual(out.stars, 300);
+  assert.ok(out.first, 'stars come before (under) the decks');
+  assert.strictEqual(out.pe, 'none');
+  assert.strictEqual(out.hidden, 'true');
+  assert.ok(out.opacity > 0.8);
+  await page.evaluate((slug) => { location.hash = slug + '?zoom=5'; }, SLUG);
+  await page.waitForTimeout(400);
+  assert.strictEqual((await state()).opacity, 0);
+});
+
+test('backdrop: no backdrop in the reply (older tappedout) draws nothing and breaks nothing', async (page) => {
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=1`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  assert.strictEqual(await page.$$eval('g.backdrop', (xs) => xs.length), 0);
+});
+
+test('zoom: the control steps down to 0 (the galaxy) and no further; ?zoom=0 is honoured', async (page) => {
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=1`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  const { getZoomLevel, MIN, MAX } = await page.evaluate(async () => {
+    const m = await import('/src/use-zoom-levels.js');
+    return { getZoomLevel: [m.getZoomLevel(new URLSearchParams('zoom=0')), m.getZoomLevel(new URLSearchParams('zoom=-3'))], MIN: m.MIN, MAX: m.MAX };
+  });
+  assert.deepStrictEqual([getZoomLevel, MIN, MAX], [[0, 0], 0, 5]);
+  assert.strictEqual(await page.$$eval('.zoom-guage-tick', (xs) => xs.length), 6);
 });
 
 // ---- runner ----------------------------------------------------------------------------------

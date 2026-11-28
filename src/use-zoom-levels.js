@@ -4,8 +4,9 @@ import { defaultSlug, fetchDeck } from "./fetch-deck.js";
 
 // zoom: [0, 1, 2, 3, 4, 5]
 
-const MAX = 5;
-const MIN = 1;
+// 0 is the galaxy: the deck's whole format, with the backdrop stars; 1 fits the deck's neighbourhood.
+export const MAX = 5;
+export const MIN = 0;
 const DEFAULT_ZOOM_LEVEL = 5;
 const initialState = 0;
 
