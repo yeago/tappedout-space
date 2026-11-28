@@ -8,14 +8,17 @@ export const panFor = ({ focusedDeck, zoomLevel, xValues, yValues, xScale, yScal
   // size = 10 * diameter means that ten deck circles can fit the viewport at the smallest dimension.
   const size = 1; // diameter * zScale(zoomLevel)
 
+  // Zoom 0, the galaxy: centre on the middle of the whole map (zoomScaleFor fits all of it).
+  const galaxy = zoomLevel < 1;
+
   // mlrec's 2D layout often puts a deck at the edge of its own neighbourhood, so centring on
   // the deck left the cluster half off screen when zoomed out. At the outermost zoom level,
   // centre on the whole neighbourhood (the deck included); from there in, on the deck. (Blending
   // the two landed in the empty gap when a deck sits far from its cluster.)
   const mid = (values, fallback) => values.length ? (Math.min(...values) + Math.max(...values)) / 2 : fallback;
   const t = zoomLevel <= 1 ? 0 : 1;
-  const centerX = xScale(mid(xValues, focusedDeck.x) * (1 - t) + focusedDeck.x * t);
-  const centerY = yScale(mid(yValues, focusedDeck.y) * (1 - t) + focusedDeck.y * t);
+  const centerX = galaxy ? width / 2 : xScale(mid(xValues, focusedDeck.x) * (1 - t) + focusedDeck.x * t);
+  const centerY = galaxy ? height / 2 : yScale(mid(yValues, focusedDeck.y) * (1 - t) + focusedDeck.y * t);
 
   const k = Math.min(width, height) / size; // scale
   const translate = [
@@ -32,7 +35,9 @@ export const panFor = ({ focusedDeck, zoomLevel, xValues, yValues, xScale, yScal
 // Zoom 1 now fits the whole neighbourhood (with a margin) when that needs more room than 0.15,
 // and the levels in between step evenly in ratio, so each click zooms by the same factor.
 export const MIN_ZOOM_SCALE = 0.15;
+export const GALAXY_MARGIN = 0.92; // zoom 0 shows the whole map, a little inside the edges
 export const zoomScaleFor = ({ zoomLevel, xValues, yValues, xScale, yScale, width, height, k, margin = 1.2 }) => {
+  if (zoomLevel < 1 && k > 0) return GALAXY_MARGIN / k; // the galaxy: the whole format in view
   let zMin = MIN_ZOOM_SCALE;
   if (xValues.length > 1 && k > 0) {
     const spanX = Math.abs(xScale(Math.max(...xValues)) - xScale(Math.min(...xValues)));

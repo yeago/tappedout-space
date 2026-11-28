@@ -16,6 +16,7 @@ import { useSpring, useSpring2 } from "./use-spring.js";
 import { useSprings } from "./use-springs.js";
 import { useComposeActiveState } from "./use-compose-active-state.js";
 import { Gradients } from "./gradients.js";
+import { Backdrop } from "./backdrop.js";
 import { panFor, zoomScaleFor, deckRadiusFor } from "./pan.js";
 
 const useZoomSpring = (ik) => {
@@ -245,6 +246,7 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
       <defs>${Gradients(decks)}<radialGradient id="focus_halo"><stop offset="0" stop-color="#a096ff" stop-opacity=".55"/><stop offset="1" stop-color="#a096ff" stop-opacity="0"/></radialGradient></defs>
       <g id="view-scale" transform="${transformScale}" transform-origin="center" class="view">
       <g id="view" transform="${transform}" class="view">
+        ${Backdrop({ stars: data.backdrop, xScale, yScale, onScreen: nextPan[2] * nextZoom, zoomLevel })}
         ${repeat(
           reorderedDecks,
           deck => deck.slug,

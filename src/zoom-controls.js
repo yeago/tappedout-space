@@ -1,5 +1,5 @@
 import { html, css, useMemo, useEffect } from "./packages.js";
-import { clamp, getZoomLevel } from "./use-zoom-levels.js";
+import { clamp, getZoomLevel, MIN, MAX } from "./use-zoom-levels.js";
 import { useLocationHashQueryParams } from "./use-location-hash.js";
 import { useSpring2 } from "./use-spring.js";
 import { useSprings } from "./use-springs.js";
@@ -8,7 +8,7 @@ const ZoomButton = ({ direction, className }) => {
   const icon = direction === 1 ? "+" : "-";
   const { queryParams, updateQueryParams } = useLocationHashQueryParams();
   const zoom = getZoomLevel(queryParams);
-  const targetZoom = clamp(zoom + direction, 1, 5);
+  const targetZoom = clamp(zoom + direction, MIN, MAX);
   const handleClick = (e) => {
     e.preventDefault();
     updateQueryParams({ zoom: targetZoom });
@@ -56,14 +56,14 @@ const ZoomLevelsGuage = ({ height, zoom }) => {
   const cursorSpring = useSpring2({ fromValue: zoom, toValue: zoom, stiffness: 200 });
   const springs = useMemo(() => [cursorSpring], [cursorSpring]);
   const [zoomSpring] = useSprings(springs);
-  const ticks = 5;
+  const ticks = MAX - MIN + 1;
   const segments = ticks + 1;
   useEffect(() => {
     cursorSpring.updateConfig({ toValue: zoom });
     cursorSpring.start();
   }, [zoom, cursorSpring]);
 
-  const cursorY = `${(segments - zoomSpring) / (segments) * height}px`;
+  const cursorY = `${(MAX + 1 - zoomSpring) / (segments) * height}px`;
   return html`<div class="zoom-guage ${css`
       height: var(--zoom-guage-height);
       width: 100%;
