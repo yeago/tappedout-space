@@ -11,7 +11,7 @@ import { svg } from "./packages.js";
 export const STAR_OPACITY = { 0: 0.9, 1: 0.6, 2: 0.35, 3: 0.15, 4: 0, 5: 0 };
 export const STAR_PX = 1.6; // star radius on screen, whatever the zoom
 
-const FALLBACK = { W: "#dcdcdc", U: "#62adf1", B: "#8a8794", R: "#e2503f", G: "#2fbf86", M: "#c99a3c", C: "#7a8088" };
+const FALLBACK = { W: "#dcdcdc", U: "#62adf1", B: "#8a8794", R: "#e2503f", G: "#86d47a", M: "#c99a3c", C: "#7a8088" };
 
 // Black stars use a lighter grey than the palette's near-black, which would be invisible on the night-sky background.
 export const starColor = (c) => {
