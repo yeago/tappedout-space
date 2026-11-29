@@ -1,13 +1,13 @@
 // The site's chart palette for dark backgrounds (tappedout webpack-static/css/dark_theme.css --mana-*, the same values
-// as chart-theme.js's dark theme), so Deck Space's planets and pie match the deck page's charts and pies. Space is
+// as chart-theme.js's dark theme; the bolder set the user picked on 2026-11-29), so Deck Space's planets and pie match the deck page's charts and pies. Space is
 // always drawn on its own dark sky, so it takes the dark palette whatever the site theme is.
 export const MANA = {
-  W: "#dcdcdc",
-  U: "#62adf1",
+  W: "#e8e8e8",
+  U: "#4aa3ff",
   B: "#0b0a0d",
-  R: "#e2503f",
-  G: "#86d47a",
-  C: "#7a8088",
+  R: "#ff4433",
+  G: "#1e9c3c",
+  C: "#8a9098",
 };
 // Black's inner edge on dark backgrounds (--mana-black-edge): a near-black slice or planet never melts into the sky.
 export const BLACK_EDGE = "#dcdcdc";

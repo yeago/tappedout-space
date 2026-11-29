@@ -179,10 +179,10 @@ test('backdrop: colours by identity in the palette, opacity fades in as you zoom
       opacity: [0, 1, 2, 3, 4, 5].map(m.starOpacity),
     };
   });
-  assert.deepStrictEqual(out.colors.slice(0, 2), ['var(--mana-w, #dcdcdc)', 'var(--mana-u, #62adf1)']);
+  assert.deepStrictEqual(out.colors.slice(0, 2), ['var(--mana-w, #e8e8e8)', 'var(--mana-u, #4aa3ff)']);
   assert.strictEqual(out.colors[2], '#8a8794'); // black: a visible grey on the night sky
-  assert.deepStrictEqual(out.colors.slice(6, 8), ['var(--mana-m, #c99a3c)', 'var(--mana-m, #c99a3c)']);
-  assert.deepStrictEqual(out.colors.slice(8), ['var(--mana-c, #7a8088)', 'var(--mana-c, #7a8088)']);
+  assert.deepStrictEqual(out.colors.slice(6, 8), ['var(--mana-m, #ffd446)', 'var(--mana-m, #ffd446)']);
+  assert.deepStrictEqual(out.colors.slice(8), ['var(--mana-c, #8a9098)', 'var(--mana-c, #8a9098)']);
   for (let i = 1; i < 6; i++) assert.ok(out.opacity[i] <= out.opacity[i - 1], 'monotonic');
   assert.ok(out.opacity[0] > 0.8); // the galaxy view
   assert.strictEqual(out.opacity[5], 0);
