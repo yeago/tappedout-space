@@ -20,7 +20,7 @@ export const Deck = ({ deck, cx, cy, highlighted, focused, r, circumference }) =
         data-highlighted=${highlighted}
         data-focused=${focused}
         data-votes-size=${votesSize(deck.votes)}
-        data-black=${deck.mana_colors.includes("B")}
+        data-black=${!deck.mana_colors.includes("B") ? "" : deck.mana_colors.length === 1 ? "mono" : "multi"}
         fill=${`url(${window.location.pathname}#${gradient})`}
       />
       ${focused ? svg`<circle class="focus-ring" cx="${cx}" cy="${cy}" r="${r * 1.7}" />` : ""}

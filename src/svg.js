@@ -178,10 +178,16 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
           transition-timing-function: ease-in-out;
           stroke-width: 0;
 
-          /* Black's inner edge, as on the site's pies and charts: a black planet never melts into the sky. */
-          &[data-black="true"] {
+          /* Black's edge, as on the site's pies and charts: a black planet never melts into the sky. Mono-black gets
+             the full edge; a multicolour deck with black only a faint one, so a Golgari or Dimir neighbourhood doesn't
+             fill with rings that compete with the white highlight (Penny's review). */
+          &[data-black="mono"] {
             stroke: ${BLACK_EDGE};
             stroke-width: calc(var(--r) / 12);
+          }
+          &[data-black="multi"] {
+            stroke: rgba(220, 220, 220, .4);
+            stroke-width: calc(var(--r) / 16);
           }
 
           &[data-highlighted="true"] {
