@@ -1,4 +1,5 @@
 import { html, css } from "./packages.js";
+import { Pie } from "./pie.js";
 
 export const Hud = ({ width, height, bySlug, focused, loading, error, zoomLevel }) => {
   const deck = bySlug[focused];
@@ -22,7 +23,7 @@ export const Hud = ({ width, height, bySlug, focused, loading, error, zoomLevel 
         color: #e8e9f2;
         font: 13px/1.35 "Helvetica Neue", Helvetica, Arial, sans-serif;
 
-        img {
+        img, .pie {
           grid-row: span 2;
           width: 44px;
           height: 44px;
@@ -45,7 +46,7 @@ export const Hud = ({ width, height, bySlug, focused, loading, error, zoomLevel 
         }
       `}"
     >
-      <img src="${deck.mana_chart_thumbnail}" alt="" />
+      ${Pie(deck.cluster) || html`<img src="${deck.mana_chart_thumbnail}" alt="" />`}
       <a class="name" target="_blank" href="${deck.url}">${deck.name}</a>
       <span class="hint">Click a nearby deck to fly to it</span>
     </div>

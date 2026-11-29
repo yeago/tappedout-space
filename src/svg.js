@@ -16,6 +16,7 @@ import { useSpring, useSpring2 } from "./use-spring.js";
 import { useSprings } from "./use-springs.js";
 import { useComposeActiveState } from "./use-compose-active-state.js";
 import { Gradients } from "./gradients.js";
+import { MANA, BLACK_EDGE } from "./palette.js";
 import { Backdrop } from "./backdrop.js";
 import { panFor, zoomScaleFor, deckRadiusFor } from "./pan.js";
 
@@ -177,6 +178,12 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
           transition-timing-function: ease-in-out;
           stroke-width: 0;
 
+          /* Black's inner edge, as on the site's pies and charts: a black planet never melts into the sky. */
+          &[data-black="true"] {
+            stroke: ${BLACK_EDGE};
+            stroke-width: calc(var(--r) / 12);
+          }
+
           &[data-highlighted="true"] {
             stroke: white;
             stroke-width: calc(var(--r) / 7);
@@ -224,19 +231,19 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
         }
 
         .stop-B {
-          stop-color: #9a7fb5;
+          stop-color: ${MANA.B};
         }
         .stop-U {
-          stop-color: #3d8fe0;
+          stop-color: ${MANA.U};
         }
         .stop-R {
-          stop-color: #e2503f;
+          stop-color: ${MANA.R};
         }
         .stop-G {
-          stop-color: #37a96b;
+          stop-color: ${MANA.G};
         }
         .stop-W {
-          stop-color: #f3e6b4;
+          stop-color: ${MANA.W};
         }
       `}"
       @mouseover=${mouseover}
