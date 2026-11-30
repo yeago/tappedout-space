@@ -30,7 +30,9 @@ export const reinReply = (json) => {
   const neb = json && json.nebulas;
   if (!neb || !neb.rein) return json;
   const f = reiner(neb.rein);
-  const at = (p) => { const [x, y] = f(p.x, p.y); return { ...p, x, y }; };
+  // raw_x/raw_y and glow_raw keep the model's own coordinates: "which nebula is this deck in" votes on them, exactly
+  // as the deck page's card does on the server (tappedout #3989)
+  const at = (p) => { const [x, y] = f(p.x, p.y); return { ...p, x, y, raw_x: p.x, raw_y: p.y }; };
   const pair = ([x, y, ...rest]) => [...f(x, y), ...rest];
   return {
     ...json,
@@ -40,6 +42,7 @@ export const reinReply = (json) => {
     nebulas: {
       ...neb,
       glow: (neb.glow || []).map(pair),
+      glow_raw: neb.glow || [],
       nebulas: (neb.nebulas || []).map((n) => ({ ...n, label: f(n.label[0], n.label[1]) })),
       tiny: (neb.tiny || []).map((t) => ({ ...t, label: f(t.label[0], t.label[1]) })),
     },
@@ -141,8 +144,9 @@ export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, hidden
 
 // Which nebula a point is in: the majority among the nearest glow points (no membership list is ever sent).
 export const nebulaAt = (nebulas, x, y, k = 15) => {
-  if (!nebulas || !(nebulas.glow || []).length) return null;
-  const near = nebulas.glow
+  const glow = (nebulas && (nebulas.glow_raw || nebulas.glow)) || [];
+  if (!glow.length) return null;
+  const near = glow
     .map(([gx, gy, n]) => [Math.hypot(gx - x, gy - y), n])
     .sort((a, b) => a[0] - b[0])
     .slice(0, k);
@@ -162,4 +166,5 @@ export const NebulaToggle = ({ hidden, toggle }) => html`
       position: absolute; right: 12px; top: 12px; z-index: 1;
       padding: 5px 10px; border-radius: 10px; border: 1px solid #3a3f78;
       background: rgba(12, 14, 30, .84); color: #e8e9f2; font: 12px Helvetica Neue, Arial, sans-serif; cursor: pointer;
-    `}" aria-pressed="${String(!hidden)}" @click=${toggle}>${hidden ? "Show nebulas" : "Hide nebulas"}</button>`;
+      &[aria-pressed="false"] { color: #9aa0c8; border-style: dashed; }
+    `}" aria-pressed="${String(!hidden)}" title="Show or hide the nebulas" @click=${toggle}>Nebulas</button>`;

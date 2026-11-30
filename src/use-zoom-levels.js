@@ -65,7 +65,10 @@ export const useZoomLevels = () => {
     // a two-finger tap zooms out. The first tap is never delayed: it selects or flies as usual, and only the second
     // zooms (the user: "I expect rapid double tap to zoom").
     let lastTap = null, twoFinger = null;
-    const inMap = (e) => !e.target.closest || !e.target.closest("button, a, input, .zoom-controls, .legend, .hud");
+    // Only inside the map itself (its <svg>), never page text or controls: a double-click elsewhere must still select
+    // words (Tess's review).
+    const inMap = (e) => Boolean(e.target && e.target.closest && e.target.closest("svg") &&
+      !e.target.closest("button, a, input, .zoom-controls, .legend, .hud"));
     const handleDblClick = (e) => { if (inMap(e)) { e.preventDefault(); handleDelta(1); } };
     const handlePointerUp = (e) => {
       if (e.pointerType !== "touch" || !inMap(e)) return;

@@ -307,7 +307,7 @@ test('nebulas: the toggle hides them (and brings the plain stars back), remember
   assert.ok(hidden.stars > 0);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.nebula-toggle', { timeout: 15000 });
-  assert.strictEqual(await page.$eval('.nebula-toggle', (b) => b.textContent.trim()), 'Show nebulas');
+  assert.strictEqual(await page.$eval('.nebula-toggle', (b) => b.getAttribute('aria-pressed')), 'false');
 });
 
 test('nebulas: the rein pulls far points in and leaves the core alone', async (page) => {
@@ -322,6 +322,17 @@ test('nebulas: the rein pulls far points in and leaves the core alone', async (p
   assert.deepStrictEqual(out.core, [0.5, 0.5]);
   assert.ok(out.far[0] <= 2 && out.far[0] > out.mid[0]); // never past the cap
   assert.deepStrictEqual(out.off, [3, 4]);
+});
+
+test('zoom: a double-click outside the map does nothing (text stays selectable)', async (page) => {
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=2`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  await page.evaluate(() => { const p = document.createElement('p'); p.id = 'words'; p.textContent = 'some page text'; p.style.cssText = 'position:fixed;top:300px;left:20px;z-index:9;background:#fff'; document.body.appendChild(p); });
+  await page.dblclick('#words');
+  await page.waitForTimeout(300);
+  assert.ok((await page.evaluate(() => location.hash)).includes('zoom=2'));
+  assert.ok((await page.evaluate(() => String(window.getSelection()))).length > 0);  // the word got selected
 });
 
 test('zoom: double-click zooms in a level; a single click still flies at once', async (page) => {
