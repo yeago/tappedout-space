@@ -16,6 +16,7 @@ import { useLocationHash } from "./use-location-hash.js";
 import { useSpace } from "./use-space.js";
 import { useZoomLevels } from "./use-zoom-levels.js";
 import { ZoomControls } from "./zoom-controls.js";
+import { Legend } from "./legend.js";
 import { Status } from "./status.js";
 
 const styles = css`
@@ -77,6 +78,7 @@ export const App = virtual(() => {
         zoomLevel
       })}
       ${ZoomControls()}
+      ${Legend({ zoomLevel })}
       ${Status({
         loading: state.loading,
         error: state.error,
