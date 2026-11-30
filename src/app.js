@@ -7,7 +7,9 @@ import {
   useEffect,
   useMemo,
   css,
+  useState,
 } from "./packages.js";
+import { nebulaAt, nebulasHidden, setNebulasHidden, NebulaToggle } from "./nebulas.js";
 import { useViewport } from "./use-viewport.js";
 import { Svg } from "./svg.js";
 import { Hud } from "./hud.js";
@@ -40,6 +42,10 @@ export const App = virtual(() => {
     slug
   );
   const zoomLevel = useZoomLevels();
+  const [hiddenNebulas, setHiddenNebulas] = useState(nebulasHidden());
+  const toggleNebulas = useCallback(() => {
+    setHiddenNebulas((h) => { setNebulasHidden(!h); return !h; });
+  }, []);
 
   useEffect(() => {
     focus(slug);
@@ -75,9 +81,11 @@ export const App = virtual(() => {
         focused,
         loading: state.loading,
         error: state.error,
-        zoomLevel
+        zoomLevel,
+        nebula: json && json.nebulas && bySlug[focused] && !hiddenNebulas ? nebulaAt(json.nebulas, bySlug[focused].x, bySlug[focused].y) : null
       })}
       ${ZoomControls()}
+      ${json && json.nebulas && (json.nebulas.nebulas || []).length ? NebulaToggle({ hidden: hiddenNebulas, toggle: toggleNebulas }) : ""}
       ${Legend({ zoomLevel })}
       ${Status({
         loading: state.loading,
@@ -95,7 +103,8 @@ export const App = virtual(() => {
             focus,
             unfocus,
             bySlug,
-            zoomLevel
+            zoomLevel,
+            nebulasHidden: hiddenNebulas
           })
         : ""}
     </div>
