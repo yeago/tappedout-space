@@ -252,6 +252,31 @@ test('zoom: the control steps down to 0 (the galaxy) and no further; ?zoom=0 is 
   assert.strictEqual(await page.$$eval('.zoom-guage-tick', (xs) => xs.length), 6);
 });
 
+test('page strips: the map draws only right of the left inset and above the bottom inset; nothing scrolls sideways', async (page) => {
+  // tappedout.net reserves a left column (the info card + a 300x600) and the sticky footer ad's height.
+  await page.addInitScript(() => { window.deckSpaceInsetLeft = 324; window.deckSpaceInsetBottom = 90; });
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=0`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  const r = await page.evaluate(() => {
+    const svg = document.getElementById('view').ownerSVGElement;
+    const b = svg.getBoundingClientRect();
+    const root = document.querySelector('#root > div');
+    root.scrollLeft = 200; window.scrollTo(200, 200);
+    return { svg: [b.left, b.top, b.width, b.height], overflow: getComputedStyle(svg).overflow,
+             rootScroll: root.scrollLeft, winScroll: [window.scrollX, window.scrollY], hud: document.querySelector('.hud').getBoundingClientRect().left };
+  });
+  assert.deepStrictEqual(r.svg, [324, 0, 1100 - 324, 640 - 90]);
+  assert.strictEqual(r.overflow, 'hidden');
+  assert.deepStrictEqual([r.rootScroll, r.winScroll], [0, [0, 0]]);
+  assert.strictEqual(r.hud, 12);
+  // the strips go away (the visitor closed the ads): the map takes the whole window again
+  await page.evaluate(() => { window.deckSpaceInsetLeft = 0; window.deckSpaceInsetBottom = 0; window.dispatchEvent(new Event('deckspace:inset')); });
+  await page.waitForTimeout(100);
+  const full = await page.evaluate(() => { const b = document.getElementById('view').ownerSVGElement.getBoundingClientRect(); return [b.left, b.width, b.height]; });
+  assert.deepStrictEqual(full, [0, 1100, 640]);
+});
+
 // ---- runner ----------------------------------------------------------------------------------
 (async () => {
   await new Promise((resolve) => server.listen(0, resolve));

@@ -21,3 +21,8 @@ html, body, #root {
   height: 100%;
   width: 100%;
 }
+/* The map is the whole page: the window itself never scrolls (a sideways scroll slid the info card off-screen). */
+html, body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}

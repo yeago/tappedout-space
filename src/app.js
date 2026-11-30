@@ -24,7 +24,10 @@ const styles = css`
   color: white;
   font-family: sans-serif;
   height: 100%;
+  /* clip, not hidden: a hidden box can still be scrolled (a focus, a find-in-page, a sideways swipe), which slid
+     the info card and the page's ad off the window's left edge. */
   overflow: hidden;
+  overflow: clip;
   width: 100%;
 `;
 
