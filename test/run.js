@@ -177,19 +177,21 @@ test('backdrop: colours by identity in the palette, opacity fades in as you zoom
     return {
       colors: ['W', 'U', 'B', 'R', 'G', 'C', 'WU', 'BRG', '', null].map(m.starColor),
       opacity: [0, 1, 2, 3, 4, 5].map(m.starOpacity),
-      fills: ['WU', 'UW', 'GB', 'BRG', 'R', 'WC', ''].map(m.starFill),
-      pairs: m.PAIRS.length,
+      fills: ['WU', 'UW', 'GB', 'BRG', 'R', 'WUBG', 'WUBRG', 'C', ''].map(m.starFill),
+      combos: m.COMBOS.length,
     };
   });
   assert.deepStrictEqual(out.colors.slice(0, 2), ['var(--mana-w, #dcdcdc)', 'var(--mana-u, #62adf1)']);
   assert.strictEqual(out.colors[2], '#8a8794'); // black: a visible grey on the night sky
   assert.deepStrictEqual(out.colors.slice(6, 8), ['var(--mana-m, #c99a3c)', 'var(--mana-m, #c99a3c)']);
   assert.deepStrictEqual(out.colors.slice(8), ['var(--mana-c, #7a8088)', 'var(--mana-c, #7a8088)']);
-  // two colours: a split dot (WUBRG order, any input order); three or more: gold; colourless as before
-  assert.deepStrictEqual(out.fills.slice(0, 3), ['url(#star-WU)', 'url(#star-WU)', 'url(#star-BG)']);
-  assert.strictEqual(out.fills[3], 'var(--mana-m, #c99a3c)');
+  // 2–4 colours: a split dot (WUBRG order, any input order); only five colours are gold; mono/colourless as before
+  assert.deepStrictEqual(out.fills.slice(0, 4), ['url(#star-WU)', 'url(#star-WU)', 'url(#star-BG)', 'url(#star-BRG)']);
   assert.strictEqual(out.fills[4], 'var(--mana-r, #e2503f)');
-  assert.strictEqual(out.pairs, 10);
+  assert.strictEqual(out.fills[5], 'url(#star-WUBG)');
+  assert.strictEqual(out.fills[6], 'var(--mana-m, #c99a3c)');
+  assert.deepStrictEqual(out.fills.slice(7), ['var(--mana-c, #7a8088)', 'var(--mana-c, #7a8088)']);
+  assert.strictEqual(out.combos, 25); // 10 pairs + 10 triples + 5 quads
   for (let i = 1; i < 6; i++) assert.ok(out.opacity[i] <= out.opacity[i - 1], 'monotonic');
   assert.ok(out.opacity[0] > 0.8); // the galaxy view
   assert.strictEqual(out.opacity[5], 0);
@@ -227,7 +229,7 @@ test('backdrop: drawn behind the decks, visible in the galaxy (zoom 0), hidden a
   const out = await state();
   assert.strictEqual(out.stars, 300);
   assert.ok(out.split > 30, 'two-colour stars are split dots'); // every 7th star is UB
-  assert.strictEqual(out.gradients, 10);
+  assert.strictEqual(out.gradients, 25);
   assert.ok(out.first, 'stars come before (under) the decks');
   assert.strictEqual(out.pe, 'none');
   assert.strictEqual(out.hidden, 'true');

@@ -3,7 +3,7 @@ import { svg } from "./packages.js";
 // Faint background stars: a sample of the deck's whole format (tappedout's /api/decks/<slug>/space/ "backdrop",
 // [{x, y, c}] in the same coordinates as the decks), so zooming out shows the galaxy around the neighbourhood instead
 // of empty space. They fade in as you zoom out, never take clicks (the real decks stay the only targets), and are
-// coloured by colour identity in the site's chart palette (two colours: a split dot; three or more: gold): --mana-* from the theme stylesheet when the page has them,
+// coloured by colour identity in the site's chart palette (2–4 colours: a dot split equally between them; five colours: gold): --mana-* from the theme stylesheet when the page has them,
 // the dark palette otherwise.
 
 // Opacity per zoom level (0 = the galaxy, the whole format … 5 = closest): bright in the galaxy view, fading as you
@@ -21,26 +21,33 @@ export const starColor = (c) => {
   return `var(--mana-${key.toLowerCase()}, ${FALLBACK[key]})`;
 };
 
-// Two-colour decks are a split dot, half each colour (WUBRG order), so Commander's galaxy reads by guild instead of
-// turning gold (most Commander decks have 2+ colours; the user's report, 2026-11-30). Gold is for 3+ colours only.
+// Multicolour decks are a dot split into equal parts of their colours (2 halves, 3 thirds, 4 quarters, WUBRG order),
+// so Commander's galaxy reads by colour instead of turning gold; gold is for five-colour decks only (the user,
+// 2026-11-30). Stars are ~3 px across, where equal stripes look the same as pie wedges, so each combination is one
+// shared gradient (25 of them) and every star stays a single circle: cheap on phones.
 const ORDER = "WUBRG";
-export const PAIRS = [];
-for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) PAIRS.push(ORDER[i] + ORDER[j]);
-const pairOf = (c) => {
-  const id = String(c || "").toUpperCase().split("").filter((x) => ORDER.includes(x));
-  const uniq = [...new Set(id)].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
-  return uniq.length === 2 ? uniq.join("") : null;
+export const COMBOS = [];
+for (let mask = 1; mask < 32; mask++) {
+  const combo = [...ORDER].filter((_, i) => mask & (1 << i)).join("");
+  if (combo.length >= 2 && combo.length <= 4) COMBOS.push(combo);
+}
+const comboOf = (c) => {
+  const id = new Set(String(c || "").toUpperCase());
+  return [...ORDER].filter((x) => id.has(x)).join("");
 };
 export const starFill = (c) => {
-  const pair = pairOf(c);
-  return pair ? `url(#star-${pair})` : starColor(c);
+  const combo = comboOf(c);
+  if (combo.length >= 2 && combo.length <= 4) return `url(#star-${combo})`;
+  if (combo.length === 5) return starColor("M");
+  return starColor(combo || c);
 };
+const stops = (combo) => [...combo].map((x, i) => {
+  const a = i / combo.length, b = (i + 1) / combo.length, colour = starColor(x);
+  return svg`<stop offset="${a}" style="stop-color:${colour}"/><stop offset="${b}" style="stop-color:${colour}"/>`;
+});
 const StarGradients = () => svg`
   <defs>
-    ${PAIRS.map((p) => svg`<linearGradient id="star-${p}" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" style="stop-color:${starColor(p[0])}"/><stop offset=".5" style="stop-color:${starColor(p[0])}"/>
-      <stop offset=".5" style="stop-color:${starColor(p[1])}"/><stop offset="1" style="stop-color:${starColor(p[1])}"/>
-    </linearGradient>`)}
+    ${COMBOS.map((combo) => svg`<linearGradient id="star-${combo}" x1="0" y1="0" x2="1" y2="0">${stops(combo)}</linearGradient>`)}
   </defs>`;
 
 export const starOpacity = (zoomLevel) => STAR_OPACITY[Math.round(zoomLevel)] || 0;
