@@ -359,6 +359,28 @@ test('nebulas: the rein pulls far points in and leaves the core alone', async (p
   assert.deepStrictEqual(out.off, [3, 4]);
 });
 
+test('rein without nebulas: parameters from the backdrop pull an outlying island in (the server\'s rule)', async (page) => {
+  if (page.url() === 'about:blank') await page.goto(`http://localhost:${server.address().port}/blank`);
+  const out = await page.evaluate(async () => {
+    const m = await import('/src/nebulas.js');
+    // a 300-star core on a 10x10 grid around (5, 5), plus an island of 10 stars far away at (60, 5)
+    const core = Array.from({ length: 300 }, (_, i) => ({ x: (i % 20) / 2, y: Math.floor(i / 20) / 1.5 }));
+    const island = Array.from({ length: 10 }, (_, i) => ({ x: 60 + i / 10, y: 5 }));
+    const json = { nodes: [{ id: 1, x: 5, y: 5 }, { id: 2, x: 60, y: 5 }], backdrop: core.concat(island), limit_coordinates: { min: { x: 0, y: 0 }, max: { x: 61, y: 10 } } };
+    const p = m.reinParams(json.backdrop);
+    const r = m.reinReply(json);
+    return { p, few: m.reinParams(core.slice(0, 50)), r, untouched: m.reinReply({ nodes: [{ id: 1, x: 5, y: 5 }], backdrop: [] }) };
+  });
+  assert.ok(out.p && out.p.cap > out.p.r0, 'parameters from a big enough backdrop');
+  assert.strictEqual(out.few, null, 'too few stars: no rein');
+  const island = out.r.nodes.find((n) => n.id === 2);
+  assert.ok(island.x < 60 && Math.hypot(island.x - out.p.cx, island.y - out.p.cy) <= out.p.cap + 1e-9, 'the island is pulled in, never past the cap');
+  assert.strictEqual(island.raw_x, 60);  // the model's own coordinate is kept
+  assert.strictEqual(out.r.limit_coordinates, undefined);  // the page fits what it draws
+  assert.strictEqual(out.r.nebulas, undefined);
+  assert.deepStrictEqual(out.untouched.nodes[0], { id: 1, x: 5, y: 5 });  // no backdrop: unchanged
+});
+
 test('zoom: a double-click outside the map does nothing (text stays selectable)', async (page) => {
   await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
   await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=2`, { waitUntil: 'domcontentloaded' });
