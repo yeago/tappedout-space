@@ -8,7 +8,7 @@ const NAMES = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", C: "Col
 // insetLeft / insetBottom: the strips the page keeps for its ads (use-viewport.js: the left ad column once an ad has
 // filled, the sticky footer). The legend sits inside the map's own area, so it never covers an ad or hides under one.
 export const Legend = ({ zoomLevel, insetLeft = 0, insetBottom = 0 }) => {
-  if (zoomLevel > 2) return "";
+  if (zoomLevel > 1) return "";  // galaxy and regional
   const entries = Object.entries(GALAXY);
   return html`
     <details

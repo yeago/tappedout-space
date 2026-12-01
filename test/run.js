@@ -49,16 +49,18 @@ test('panFor: nothing focused shows the whole space', async (page) => {
   assert.deepStrictEqual(await panCase(page, { focusedDeck: null, zoomLevel: 3, xValues: [1], yValues: [1] }), [0, 0, 1]);
 });
 
-test('panFor: zoomed all the way out, centres on the whole neighbourhood, not the deck', async (page) => {
+test('panFor: zoomed out (levels 1 and 2), centres on the whole neighbourhood, not the deck', async (page) => {
   // The deck sits at the edge (0, 0) of a neighbourhood spanning x 0..8, y 0..4: centre (4, 2).
-  const [tx, ty, k] = await panCase(page, { focusedDeck: { x: 0, y: 0 }, zoomLevel: 1, xValues: [0, 8, 5], yValues: [0, 4, 1] });
-  assert.strictEqual(k, 100); // min(width, height)
-  assert.strictEqual(tx, 200 / 2 - 40 * k); // xScale(4) = 40
-  assert.strictEqual(ty, 100 / 2 - 80 * k); // yScale(2) = 80
+  for (const zoomLevel of [1, 2]) {
+    const [tx, ty, k] = await panCase(page, { focusedDeck: { x: 0, y: 0 }, zoomLevel, xValues: [0, 8, 5], yValues: [0, 4, 1] });
+    assert.strictEqual(k, 100); // min(width, height)
+    assert.strictEqual(tx, 200 / 2 - 40 * k); // xScale(4) = 40
+    assert.strictEqual(ty, 100 / 2 - 80 * k); // yScale(2) = 80
+  }
 });
 
-test('panFor: from zoom 2 in, centres on the deck itself', async (page) => {
-  for (const zoomLevel of [2, 3, 5]) {
+test('panFor: from zoom 3 in, centres on the deck itself', async (page) => {
+  for (const zoomLevel of [3, 4, 5]) {
     const [tx, ty, k] = await panCase(page, { focusedDeck: { x: 0, y: 0 }, zoomLevel, xValues: [0, 8], yValues: [0, 4] });
     assert.deepStrictEqual([tx, ty, k], [100 - 0 * k, 50 - 100 * k, 100], 'zoom ' + zoomLevel);
   }
@@ -92,7 +94,7 @@ test('view spring: pan and zoom share one critically damped spring (the galaxy z
   assert.ok(s.damping * s.damping >= 4 * s.stiffness * s.mass - 1e-6, 'underdamped: it would overshoot');
   assert.strictEqual(s.overshootClamping, true);
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'svg.js'), 'utf8');
-  assert.strictEqual((src.match(/useSpring2\(\{ \.\.\.VIEW_SPRING,/g) || []).length, 3, 'x, y and k all use VIEW_SPRING');
+  assert.strictEqual((src.match(/useSpring2\(\{ \.\.\.VIEW_SPRING,/g) || []).length, 1, 'one progress spring drives pan and zoom (#29)');
   assert.ok(!/stiffness: \d+, damping: \d+, mass: \d+/.test(src), 'no per-spring constants left in svg.js');
 });
 
@@ -148,29 +150,28 @@ test('zoom gauge: its cursor spring is critically damped (it bounced)', async ()
   assert.ok(src.includes('stiffness: 200, mass: 1, damping: 2 * Math.sqrt(200), overshootClamping: true'));
 });
 
-test('zoomScaleFor: a tight neighbourhood keeps the old range (0.15 at zoom 1, 1 at zoom 5)', async (page) => {
-  const tight = { xValues: [5, 5.01], yValues: [5, 5.01] };
-  assert.strictEqual(await zoomCase(page, 'zoomScaleFor', { zoomLevel: 5, ...tight }), 1);
-  assert.ok(Math.abs(await zoomCase(page, 'zoomScaleFor', { zoomLevel: 1, ...tight }) - 0.15) < 1e-9);
-});
-
-test('zoomScaleFor: zoom 1 fits a widely spread neighbourhood, and the levels step evenly', async (page) => {
-  // Span 4 units = 40 px across, 60 px tall; with the 1.2 margin it fits at min(200/48, 100/72)/100.
-  const wide = { xValues: [1, 5], yValues: [1, 7] };
-  const z1 = await zoomCase(page, 'zoomScaleFor', { zoomLevel: 1, ...wide });
-  assert.ok(Math.abs(z1 - (100 / 72) / 100) < 1e-9, `zoom 1 was ${z1}`);
+test('zoomScaleFor: the four stops (galaxy, regional, neighbourhood, hyper close) are each clearly different', async (page) => {
+  // A neighbourhood spanning 4 x 6 px of a 200 x 100 map: with the 1.2 margin it fits at min(200/4.8, 100/7.2)/100.
+  const wide = { xValues: [1, 1.4], yValues: [1, 1.6] };
   const zs = [];
-  for (const zoomLevel of [1, 2, 3, 4, 5]) zs.push(await zoomCase(page, 'zoomScaleFor', { zoomLevel, ...wide }));
-  const ratios = zs.slice(1).map((z, i) => z / zs[i]);
-  ratios.forEach((r) => assert.ok(Math.abs(r - ratios[0]) < 1e-9, `uneven steps ${ratios}`));
+  for (const zoomLevel of [0, 1, 2, 3]) zs.push(await zoomCase(page, 'zoomScaleFor', { zoomLevel, ...wide }));
+  assert.ok(Math.abs(zs[0] - 0.92 / 100) < 1e-12, `galaxy ${zs[0]}`);          // the whole map
+  assert.ok(Math.abs(zs[2] - (100 / 7.2) / 100) < 1e-9, `neighbourhood ${zs[2]}`); // fits the neighbourhood
+  assert.ok(Math.abs(zs[3] - zs[2] * 3.5) < 1e-12, `hyper close ${zs[3]}`);
+  const regional = zs[1] / zs[0];
+  assert.ok(regional >= 3 - 1e-9 && regional <= 4.5 + 1e-9, `regional is ${regional}x the galaxy`);
+  for (let i = 1; i < 4; i++) assert.ok(zs[i] / zs[i - 1] >= 1.5, `stop ${i} too close to ${i - 1}: ${zs}`);
 });
 
-test('zoomScaleFor: zoom 0 (the galaxy) fits the whole map, further out than zoom 1', async (page) => {
-  const wide = { xValues: [1, 5], yValues: [1, 7] };
-  const z0 = await zoomCase(page, 'zoomScaleFor', { zoomLevel: 0, ...wide });
-  const z1 = await zoomCase(page, 'zoomScaleFor', { zoomLevel: 1, ...wide });
-  assert.ok(Math.abs(z0 - 0.92 / 100) < 1e-12, `zoom 0 was ${z0}`); // the whole map (k * z = 0.92) in view
-  assert.ok(z0 < z1);
+test('zoomScaleFor: a dense format sits a little further in at the regional stop, but at most 1.5x', async (page) => {
+  // k = 1000: a big map, so neighbourhoods are a small part of it, as on the site
+  const tight = { xValues: [5, 5.01], yValues: [5, 5.01], k: 1000 };  // a dense format's tight neighbourhood
+  const wide = { xValues: [1, 1.4], yValues: [1, 1.6], k: 1000 };      // a sparse one
+  const at = async (v) => [await zoomCase(page, 'zoomScaleFor', { zoomLevel: 0, ...v }), await zoomCase(page, 'zoomScaleFor', { zoomLevel: 1, ...v })];
+  const [g1, r1] = await at(tight), [g2, r2] = await at(wide);
+  assert.ok(r1 / g1 > r2 / g2, 'denser is deeper');
+  assert.ok((r1 / g1) / (r2 / g2) <= 1.5 + 1e-9, 'but not by much');
+  assert.ok(await zoomCase(page, 'zoomScaleFor', { zoomLevel: 3, ...tight }) <= 1);  // hyper close never past the old closest view
 });
 
 test('deckRadiusFor: normal radius at usual zooms, larger only when decks would be under 5 px', async (page) => {
@@ -328,8 +329,10 @@ test('zoom: the control steps down to 0 (the galaxy) and no further; ?zoom=0 is 
     const m = await import('/src/use-zoom-levels.js');
     return { getZoomLevel: [m.getZoomLevel(new URLSearchParams('zoom=0')), m.getZoomLevel(new URLSearchParams('zoom=-3'))], MIN: m.MIN, MAX: m.MAX };
   });
-  assert.deepStrictEqual([getZoomLevel, MIN, MAX], [[0, 0], 0, 5]);
-  assert.strictEqual(await page.$$eval('.zoom-guage-tick', (xs) => xs.length), 6);
+  assert.deepStrictEqual([getZoomLevel, MIN, MAX], [[0, 0], 0, 3]);
+  assert.strictEqual(await page.$$eval('.zoom-guage-tick', (xs) => xs.length), 4);  // the gauge shows the four stops
+  const old = await page.evaluate(async () => (await import('/src/use-zoom-levels.js')).getZoomLevel(new URLSearchParams('zoom=5')));
+  assert.strictEqual(old, 3);  // an old link's zoom=5 lands on hyper close
 });
 
 test('page strips: the map draws only right of the left inset and above the bottom inset; nothing scrolls sideways', async (page) => {
@@ -374,7 +377,7 @@ const withNebulas = () => {
   return JSON.stringify(json);
 };
 
-test('nebulas: one baked layer replaces the SVG stars, labels limited at galaxy scale, the card names the nebula', async (page) => {
+test('nebulas: one baked layer replaces the SVG stars, labels at galaxy scale, the card names the nebula', async (page) => {
   const body = withNebulas();
   await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
   await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=0`, { waitUntil: 'domcontentloaded' });
@@ -391,18 +394,18 @@ test('nebulas: one baked layer replaces the SVG stars, labels limited at galaxy 
   assert.strictEqual(out.layer, 1);
   assert.strictEqual(out.href, 'data:image/png;base64,');
   assert.strictEqual(out.svgStars, 0); // baked into the layer
-  assert.strictEqual(out.labels, 5); // the biggest five at galaxy scale
-  assert.strictEqual(out.tiny, 0); // tiny ones only zoomed in
+  assert.strictEqual(out.labels, 7); // every nebula is named; collisions hide some (see the label tests)
+  assert.strictEqual(out.tiny, 1); // tiny ones as small rings even in the galaxy (the universe view)
   assert.ok(out.hud.includes('This deck is in The Zombie Horde'), out.hud);
   await page.evaluate((slug) => { location.hash = slug + '?zoom=2'; }, SLUG);
   await page.waitForTimeout(400);
   assert.strictEqual(await page.$$eval('g.nebula-labels .tiny-nebula', (xs) => xs.length), 1);
 });
 
-test('nebulas: the toggle hides them (and brings the plain stars back), remembered across reloads', async (page) => {
+test('nebulas: the toggle (neighbourhood and closer only) hides them and brings the plain stars back, remembered', async (page) => {
   const body = withNebulas();
   await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
-  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=0`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=2`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.nebula-toggle', { timeout: 15000 });
   await page.click('.nebula-toggle');
   await page.waitForTimeout(300);
@@ -413,6 +416,11 @@ test('nebulas: the toggle hides them (and brings the plain stars back), remember
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.nebula-toggle', { timeout: 15000 });
   assert.strictEqual(await page.$eval('.nebula-toggle', (b) => b.getAttribute('aria-pressed')), 'false');
+  // at the galaxy stop there's no toggle, and the nebulas show even though they're hidden close in
+  await page.evaluate((slug) => { location.hash = slug + '?zoom=0'; }, SLUG);
+  await page.waitForTimeout(500);
+  assert.strictEqual(await page.$$eval('.nebula-toggle', (xs) => xs.length), 0);
+  assert.strictEqual(await page.$$eval('image.nebula-layer', (xs) => xs.length), 1);
 });
 
 test('nebulas: the rein pulls far points in and leaves the core alone', async (page) => {
@@ -489,6 +497,179 @@ test('legend: inside the map area, clear of the page\'s ad column and sticky foo
   });
   assert.strictEqual(Math.round(box.left), 324 + 12);   // right of the ad column, never over the 300x600
   assert.strictEqual(Math.round(box.bottom), 90 + 12);  // above the sticky footer
+});
+
+// ---- free camera, clickable nebulas, label placement (2026-12-01) --------------------------------------------
+const blank = async (page) => { if (page.url() === 'about:blank') await page.goto(`http://localhost:${server.address().port}/blank`); };
+
+test('camera: zoomAround keeps the pointer still; clampCam keeps the centre over the map', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    const { zoomAround, clampCam, CAM_MAX } = await import('/src/camera.js');
+    const c = { x: 10, y: -20, s: 1.5 };
+    const z = zoomAround(c, 2, 300, 200);
+    const before = [(300 - c.x) / c.s, (200 - c.y) / c.s], after = [(300 - z.x) / z.s, (200 - z.y) / z.s];
+    const box = { x0: 0, y0: 0, x1: 1000, y1: 600 };
+    return { before, after, s: z.s, capped: zoomAround(c, 1e6, 0, 0).s === CAM_MAX,
+      far: clampCam({ x: -99999, y: 99999, s: 1 }, box, 1000, 600), inside: clampCam({ x: 50, y: -40, s: 1 }, box, 1000, 600) };
+  });
+  assert.deepStrictEqual(out.after.map(Math.round), out.before.map(Math.round));
+  assert.strictEqual(out.s, 3);
+  assert.ok(out.capped);
+  assert.deepStrictEqual(out.far, { x: -1000, y: 600, s: 1 });  // centre can go half a viewport past the edge, no further
+  assert.deepStrictEqual(out.inside, { x: 50, y: -40, s: 1 });  // inside the bounds nothing changes
+});
+
+test('labels: overlapping names are nudged a line, then the smaller one hides; off-screen names never block', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    const { placeLabels } = await import('/src/labels.js');
+    const same = [0, 1, 2, 3].map(() => ({ x: 100, y: 100, text: 'THE ZOMBIE HORDE' }));
+    return { same: placeLabels(same, 11, 800, 600),
+      apart: placeLabels([{ x: 100, y: 100, text: 'A' }, { x: 500, y: 100, text: 'B' }], 11, 800, 600),
+      off: placeLabels([{ x: -900, y: 100, text: 'GONE' }, { x: -900, y: 100, text: 'GONE TOO' }], 11, 800, 600) };
+  });
+  assert.deepStrictEqual(out.same.map((p) => p.crowded), [false, false, false, true]);
+  assert.deepStrictEqual(out.same.slice(0, 3).map((p) => Math.round(p.dy)), [0, -18, 18]);
+  assert.deepStrictEqual(out.apart.map((p) => [p.dy, p.crowded]), [[0, false], [0, false]]);
+  assert.deepStrictEqual(out.off.map((p) => p.crowded), [false, false]);
+});
+
+const camOf = (page) => page.$eval('#space-camera', (g) => g.getAttribute('transform'));
+const openNebulas = async (page, zoom = 0) => {
+  const body = withNebulas();
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=${zoom}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  await page.waitForTimeout(900);
+};
+
+test('camera: drag pans (no deck opens), the wheel zooms smoothly without changing the level, keys move, 0 goes home', async (page) => {
+  await openNebulas(page, 3);
+  assert.strictEqual(await camOf(page), 'translate(0 0) scale(1)');
+  await page.mouse.move(500, 300);
+  await page.mouse.down();
+  await page.mouse.move(560, 330, { steps: 6 });
+  await page.waitForTimeout(150);  // a slow release: no glide
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  const dragged = await camOf(page);
+  assert.ok(/translate\(60 30\) scale\(1\)/.test(dragged), dragged);
+  assert.ok((await page.evaluate(() => location.hash)).startsWith('#' + SLUG + '?zoom=3'));
+  await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(200);
+  const zoomed = await camOf(page);
+  assert.ok(Number(/scale\(([\d.]+)\)/.exec(zoomed)[1]) > 1.2, zoomed);
+  assert.ok((await page.evaluate(() => location.hash)).endsWith('zoom=3'));  // the level is untouched
+  const t0 = await camOf(page);
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(300);
+  assert.notStrictEqual(await camOf(page), t0);
+  await page.keyboard.press('0');
+  await page.waitForTimeout(500);
+  assert.strictEqual(await camOf(page), 'translate(0 0) scale(1)');
+});
+
+test('nebulas: a name is clickable (flies there, the card lists the nebula and its decks); the picker jumps too', async (page) => {
+  await openNebulas(page, 0);
+  const visible = await page.$$('g.nebula-labels text.nebula-label:not(.crowded)');
+  assert.ok(visible.length >= 1);
+  const name = await visible[0].evaluate((t) => t.firstChild.textContent.trim());
+  await visible[0].click();
+  await page.waitForTimeout(900);
+  assert.notStrictEqual(await camOf(page), 'translate(0 0) scale(1)');  // flew
+  const hud = await page.$eval('.hud', (h) => h.textContent);
+  assert.ok(/Nebula/.test(hud) && hud.toUpperCase().includes(name), hud);
+  assert.ok((await page.evaluate(() => location.hash)).startsWith('#' + SLUG));  // no deck opened
+  const options = await page.$$eval('.nebula-picker option', (os) => os.length);
+  assert.strictEqual(options, 8);  // a prompt + the 7 nebulas
+  await page.selectOption('.nebula-picker select', '1');
+  await page.waitForTimeout(900);
+  assert.ok((await page.$eval('.hud', (h) => h.textContent)).includes('Hydra'));
+  assert.ok((await page.evaluate(() => location.hash)).endsWith('&nebula=hydra'), 'the pick is in the hash');
+  await page.goBack();
+  await page.waitForTimeout(700);
+  assert.ok(!(await page.evaluate(() => location.hash)).endsWith('nebula=hydra'), 'Back returns to the previous pick');
+  await page.goForward();
+  await page.waitForTimeout(700);
+  assert.ok((await page.$eval('.hud', (h) => h.textContent)).includes('Hydra'), 'Forward picks it again');
+  await page.click('button.recentre');
+  await page.waitForTimeout(600);
+  assert.strictEqual(await camOf(page), 'translate(0 0) scale(1)');
+  assert.ok((await page.$eval('.hud', (h) => h.textContent)).includes('This deck is in'));
+  assert.ok(!(await page.evaluate(() => location.hash)).includes('nebula='), 'recentre drops the pick');
+});
+
+test('nebulas: a link with &nebula= opens on that nebula', async (page) => {
+  const body = withNebulas();
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=1&nebula=the-treasure-coast`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  await page.waitForTimeout(1000);
+  assert.ok((await page.$eval('.hud', (h) => h.textContent)).includes('The Treasure Coast'));
+  assert.notStrictEqual(await camOf(page), 'translate(0 0) scale(1)');
+});
+
+test('neighbours: their dots fade out at the nebula and galaxy levels (your deck stays) and back in closer', async (page) => {
+  await openNebulas(page, 0);
+  const op = () => page.$$eval('circle.deck', (cs) => cs.map((c) => [c.dataset.focused, getComputedStyle(c).opacity]));
+  await page.waitForTimeout(700);
+  const out = await op();
+  assert.ok(out.filter(([f]) => f !== 'true').every(([, o]) => o === '0'), JSON.stringify(out.slice(0, 3)));
+  assert.ok(out.some(([f, o]) => f === 'true' && o === '1'));
+  await page.evaluate((slug) => { location.hash = slug + '?zoom=3'; }, SLUG);
+  await page.waitForTimeout(900);
+  assert.ok((await op()).every(([, o]) => o === '1'));
+});
+
+test('labels: an outlying small nebula outranks a crowded central one of similar size', async (page) => {
+  await page.goto(`http://localhost:${server.address().port}/`, { waitUntil: 'domcontentloaded' });
+  const order = await page.evaluate(async () => {
+    const { labelOrder } = await import('/src/nebulas.js');
+    const n = (name, share, x, y) => ({ name, share, label: [x, y] });
+    return labelOrder([n('Big', 0.3, 0, 0), n('Mid', 0.1, 1, 0), n('Central small', 0.05, 0.5, 0.5), n('Far island', 0.04, 20, 20)]).map((x) => x.name);
+  });
+  assert.deepStrictEqual(order, ['Big', 'Far island', 'Mid', 'Central small']);  // the island jumps ahead of bigger central ones
+  const byGlow = await page.evaluate(async () => {
+    const { labelOrder } = await import('/src/nebulas.js');
+    const n = (k, name, share, x) => ({ n: k, name, share, label: [x, 0] });
+    const glow = [[0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 0]];  // nebula 1 glows three times as strongly
+    return labelOrder([n(0, 'Bigger share, faint', 0.3, 0), n(1, 'Bright', 0.1, 0.1), n(2, 'Dim', 0.05, 0.05)], glow).map((x) => x.name);
+  });
+  assert.strictEqual(byGlow[0], 'Bright');  // glow strength, not deck share, is the size weight
+});
+
+test('locator: a "you are here" pin over your deck at the galaxy and regional stops; clicking it returns to the neighbourhood', async (page) => {
+  await openNebulas(page, 0);
+  assert.strictEqual(await page.$$eval('g.locator', (xs) => xs.length), 1);
+  const size = await page.$eval('g.locator path', (p) => p.getBoundingClientRect().height);
+  assert.ok(size > 10 && size < 40, `pin ${size}px on screen`);
+  await page.click('g.locator path', { force: true });  // the ring keeps pulsing, so it's never 'stable'
+  await page.waitForTimeout(700);
+  assert.ok((await page.evaluate(() => location.hash)).includes('zoom=2'));
+  assert.strictEqual(await page.$$eval('g.locator', (xs) => xs.length), 0);  // in the neighbourhood the dots are back, no pin
+});
+
+test('badge: names the galaxy, and the nebula once one is picked; slugs match Django slugify', async (page) => {
+  await openNebulas(page, 0);
+  const before = await page.$eval('.galaxy-badge', (b) => b.textContent.replace(/\s+/g, ' ').trim());
+  assert.strictEqual(before, 'Commander galaxy');
+  await page.selectOption('.nebula-picker select', '1');
+  await page.waitForTimeout(700);
+  assert.ok((await page.$eval('.galaxy-badge', (b) => b.textContent)).includes('Hydra'));
+  const slug = await page.evaluate(async () => (await import('/src/nebulas.js')).nebulaSlug({ name: "The Elf's Wood \u00c9clair" }));
+  assert.strictEqual(slug, 'the-elfs-wood-eclair');
+});
+
+test('labels: no two visible nebula names overlap on screen', async (page) => {
+  await openNebulas(page, 0);
+  const boxes = await page.$$eval('g.nebula-labels text.nebula-label:not(.crowded)', (ts) => ts.map((t) => {
+    const r = t.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom];
+  }));
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const [a, b] = [boxes[i], boxes[j]];
+    assert.ok(!(a[0] < b[2] - 1 && b[0] < a[2] - 1 && a[1] < b[3] - 1 && b[1] < a[3] - 1), JSON.stringify([a, b]));
+  }
 });
 
 // ---- runner ----------------------------------------------------------------------------------

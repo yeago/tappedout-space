@@ -18,7 +18,8 @@ import { useComposeActiveState } from "./use-compose-active-state.js";
 import { Gradients } from "./gradients.js";
 import { MANA, BLACK_EDGE } from "./palette.js";
 import { Backdrop } from "./backdrop.js";
-import { bakeLayer, NebulaLayer, NebulaLabels } from "./nebulas.js";
+import { bakeLayer, NebulaLayer, NebulaLabels, nebulaAt, cloudOpacity } from "./nebulas.js";
+import { attachCamera, camera, cameraFrame, camTransform, flyTo, home, justDragged } from "./camera.js";
 import { panFor, zoomScaleFor, deckRadiusFor, VIEW_SPRING, viewAt } from "./pan.js";
 
 // Pan and zoom as ONE transition driven by one critically damped progress spring (0 -> 1), drawn by viewAt (pan.js).
@@ -40,6 +41,23 @@ const useViewTransition = (target, cx, cy, panK) => {
 };
 
 
+// "You are here" (the user: "on the galaxy view if there is a subject deck it should still have a locator icon"): at the
+// galaxy and regional stops, where the neighbours' dots are gone, a pin over your deck with a pulsing ring, a constant
+// size on screen (`px` is one screen pixel in map units), drawn above the stars, glow and names. Click: back to your
+// neighbourhood.
+const Locator = ({ x, y, px }) => svg`
+  <g class="locator" style="cursor:pointer">
+    <title>You are here: back to your neighbourhood</title>
+    <circle cx="${x}" cy="${y}" r="${14 * px}" fill="none" stroke="#fff6c8" stroke-width="${2 * px}">
+      <animate attributeName="r" values="${10 * px};${22 * px};${10 * px}" dur="2.4s" repeatCount="indefinite"/>
+      <animate attributeName="stroke-opacity" values=".9;.15;.9" dur="2.4s" repeatCount="indefinite"/>
+    </circle>
+    <path d="M ${x} ${y - 4 * px} l ${-7 * px} ${-14 * px} a ${8 * px} ${8 * px} 0 1 1 ${14 * px} 0 z"
+      fill="#fff6c8" stroke="rgba(7,6,26,.8)" stroke-width="${1.5 * px}"/>
+    <circle cx="${x}" cy="${y - 20 * px}" r="${3 * px}" fill="rgba(7,6,26,.85)"/>
+    <circle cx="${x}" cy="${y}" r="${24 * px}" fill="transparent"/>
+  </g>`;
+
 // The API leaves out limit_coordinates when the recommender couldn't send them (slow, or
 // resting after a timeout); fall back to the bounds of the decks we did get.
 const spaceLimits = (limits, xValues, yValues) => {
@@ -53,7 +71,9 @@ const spaceLimits = (limits, xValues, yValues) => {
   };
 };
 
-export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus, unfocus, zoomLevel, nebulasHidden = false }) => {
+export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus, unfocus, zoomLevel, nebulasHidden = false,
+  picked = null, pickNebula = () => {} }) => {
+  const [, rerender] = useState(0);
   const viewBox = `0 0 ${width} ${height}`;
   const decks = data.nodes;
   const {
@@ -113,13 +133,35 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
   const click = useCallback(
     e => {
       e.preventDefault();
+      if (justDragged()) return;  // the end of a drag or pinch, not a click
       const slug = e.target.dataset.slug;
-      const params = window.location.hash.split('?')[1];
-      if (slug) window.location.hash = slug + (params ? '?' + params : '');
+      // The "you are here" locator: back to your neighbourhood.
+      if (e.target.closest && e.target.closest('.locator')) {
+        const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
+        params.set('zoom', '2');
+        params.delete('nebula');
+        window.location.hash = (focused || '') + '?' + params;
+        return;
+      }
+      const n = e.target.dataset && e.target.dataset.nebula;
+      if (n !== undefined && data.nebulas) {
+        return pickNebula((data.nebulas.nebulas || []).find((x) => String(x.n) === n) || null);
+      }
+      // A click on a nebula's glow (not on a deck), while the clouds are showing, picks that nebula.
+      if (!slug && data.nebulas && !nebulasHidden && cloudOpacity(zoomLevel) >= 0.3 && toMap.current) {
+        const [mx, my] = toMap.current(e);
+        const hit = nebulaAt({ nebulas: data.nebulas.nebulas, glow: data.nebulas.glow }, mx, my);
+        if (hit) return pickNebula(hit);
+      }
+      const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
+      params.delete('nebula');  // opening a deck leaves the picked nebula
+      const rest = params.toString();
+      if (slug) window.location.hash = slug + (rest ? '?' + rest : '');
       //if (slug) focus(slug);
     },
-    [focus, unfocus]
+    [focus, unfocus, focused, data, nebulasHidden, zoomLevel, pickNebula]
   );
+  const toMap = useMemo(() => ({ current: null }), []);
   const nextPan = panFor({ focusedDeck: focused && bySlug[focused], zoomLevel, xValues, yValues, xScale, yScale, width, height });
   const nextZoom = zoomScaleFor({ zoomLevel, xValues, yValues, xScale, yScale, width, height, k: nextPan[2] });
 
@@ -138,12 +180,50 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
   const transform = `translate(${view.x}, ${view.y}) scale(${panK})`;
   const transformScale = `scale(${view.k})`;
   const circumference = 2 * Math.PI * r;
+
+  // The free camera (camera.js) sits outside the level view: pre-camera screen px of a drawn map point, and back.
+  const cx = width / 2, cy = height / 2;
+  const pre = (X, Y) => [cx + view.k * (view.x + panK * X - cx), cy + view.k * (view.y + panK * Y - cy)];
+  const cam = camera();
+  // Zoomed out to the nebulas or the galaxy, the neighbourhood's dots are just an odd oval (the user: "hide the
+  // neighbor space dots on deck nebula view"): fade them out (your own deck stays) and back in closer.
+  // Galaxy: no dots. Regional: the dots start to come in (faint) around your deck, which stays a planet. Closer: all.
+  const hideNeighbours = zoomLevel < 1 || cam.s < 0.6;
+  const faintNeighbours = !hideNeighbours && zoomLevel < 2;
+  const planet = zoomLevel < 2 || cam.s < 0.6;
+  const toScreen = (X, Y) => { const [px, py] = pre(X, Y); return [cam.x + cam.s * px, cam.y + cam.s * py]; };
+  toMap.current = (e) => {
+    const el = e.currentTarget || e.target.closest("svg");
+    const r = el.getBoundingClientRect();
+    const px = (e.clientX - r.left - cam.x) / cam.s, py = (e.clientY - r.top - cam.y) / cam.s;
+    return [xScale.invert(((px - cx) / view.k + cx - view.x) / panK), yScale.invert(((py - cy) / view.k + cy - view.y) / panK)];
+  };
+  const [bx0, by0] = pre(0, 0), [bx1, by1] = pre(width, height);
+  cameraFrame({ box: { x0: bx0, y0: by0, x1: bx1, y1: by1 }, width, height, onSettle: () => rerender((t) => t + 1) });
+  useEffect(() => {
+    const el = document.querySelector("svg.space-map");
+    if (!el) return undefined;
+    cameraFrame({ el: el.querySelector("#space-camera") });
+    return attachCamera(el);
+  }, []);
+  useEffect(() => { home(); }, [focused, zoomLevel]);  // a new deck or level: back to the level's own view
+  useEffect(() => {
+    if (!picked || !picked.nebula) return;
+    const [px, py] = pre(xScale(picked.nebula.label[0]), yScale(picked.nebula.label[1]));
+    flyTo(px, py, zoomLevel < 1 ? 2.5 : zoomLevel < 2 ? 1.6 : 1);
+  }, [picked]);
   return html`
     <svg
+      tabindex="0"
+      aria-label="Deck Space map: drag to move, scroll or pinch to zoom, arrow keys or WASD to move, + and - to zoom, 0 to recentre"
       viewBox="${viewBox}"
       xmlns="http://www.w3.org/2000/svg"
-      style="display: block; width: ${width}px; height: ${height}px; margin-left: ${insetLeft}px; overflow: hidden"
-      class="${css`
+      style="display: block; width: ${width}px; height: ${height}px; margin-left: ${insetLeft}px; overflow: hidden; touch-action: none"
+      class="space-map${hideNeighbours ? " neighbours-hidden" : faintNeighbours ? " neighbours-faint" : ""} ${css`
+        &.dragging, &.dragging .deck { cursor: grabbing; }
+        .deck { transition: opacity .5s ease; }
+        &.neighbours-hidden .deck:not([data-focused="true"]) { opacity: 0; pointer-events: none; }
+        &.neighbours-faint .deck:not([data-focused="true"]) { opacity: .35; }
         --circumference: ${circumference};
         --r: ${r}px;
 
@@ -245,11 +325,13 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
       @click=${click}
     >
       <defs>${Gradients(decks)}<radialGradient id="focus_halo"><stop offset="0" stop-color="#a096ff" stop-opacity=".55"/><stop offset="1" stop-color="#a096ff" stop-opacity="0"/></radialGradient></defs>
+      <g id="space-camera" transform="${camTransform(cam)}">
       <g id="view-scale" transform="${transformScale}" transform-origin="center" class="view">
       <g id="view" transform="${transform}" class="view">
         ${NebulaLayer({ layer, xScale, yScale, zoomLevel, hidden: nebulasHidden })}
         ${layer && (layer.stars_only || !nebulasHidden) ? "" : Backdrop({ stars: data.backdrop, xScale, yScale, onScreen: nextPan[2] * nextZoom, zoomLevel })}
-        ${NebulaLabels({ nebulas: data.nebulas, xScale, yScale, zoomLevel, scale: panK * view.k, hidden: nebulasHidden })}
+        ${NebulaLabels({ nebulas: data.nebulas, xScale, yScale, zoomLevel, scale: panK * view.k * cam.s, camScale: cam.s,
+          toScreen, width, height, picked: picked && picked.nebula, hidden: nebulasHidden })}
         ${repeat(
           reorderedDecks,
           deck => deck.slug,
@@ -258,13 +340,17 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
               deck,
               cx: xScale(deck.x),
               cy: yScale(deck.y),
-              r,
+              // zoomed out, your own deck is a "planet": at least 7 px across on screen, with its ring and halo
+              r: planet && deck.slug === focused ? Math.max(r * 2.5, 7 / Math.max(panK * view.k * cam.s, 1e-6)) : r,
               highlighted: deck.slug === highlighted,
               focused: deck.slug === focused,
               circumference
             });
           }
         )}
+        ${planet && focused && bySlug[focused] ? Locator({ x: xScale(bySlug[focused].x), y: yScale(bySlug[focused].y),
+          px: 1 / Math.max(panK * view.k * cam.s, 1e-6) }) : ""}
+      </g>
       </g>
       </g>
     </svg>
