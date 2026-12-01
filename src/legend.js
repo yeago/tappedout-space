@@ -16,6 +16,10 @@ export const Legend = ({ zoomLevel, insetLeft = 0, insetBottom = 0 }) => {
       class="legend ${css`
         position: absolute;
         z-index: 1;
+        /* Desktop (>= 992 px, the only width with tappedout's left ad column): bottom centre, away from the ad column,
+           whether or not the ad has filled yet (the page reports its left inset only after a fill, so the legend must
+           not depend on it). Phones keep bottom-left: no left ad there, and the zoom controls sit bottom-right. */
+        @media (min-width: 992px) { left: 50% !important; transform: translateX(-50%); }
         padding: 6px 10px;
         border-radius: 10px;
         background: rgba(12, 14, 30, .84);
