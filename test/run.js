@@ -395,7 +395,7 @@ test('nebulas: one baked layer replaces the SVG stars, labels at galaxy scale, t
   assert.strictEqual(out.href, 'data:image/png;base64,');
   assert.strictEqual(out.svgStars, 0); // baked into the layer
   assert.strictEqual(out.labels, 7); // every nebula is named; collisions hide some (see the label tests)
-  assert.strictEqual(out.tiny, 0); // tiny ones only zoomed in
+  assert.strictEqual(out.tiny, 1); // tiny ones as small rings even in the galaxy (the universe view)
   assert.ok(out.hud.includes('This deck is in The Zombie Horde'), out.hud);
   await page.evaluate((slug) => { location.hash = slug + '?zoom=2'; }, SLUG);
   await page.waitForTimeout(400);
