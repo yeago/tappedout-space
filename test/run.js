@@ -360,7 +360,10 @@ test('nebulas: the rein pulls far points in and leaves the core alone', async (p
 });
 
 test('rein without nebulas: parameters from the backdrop pull an outlying island in (the server\'s rule)', async (page) => {
-  if (page.url() === 'about:blank') await page.goto(`http://localhost:${server.address().port}/blank`);
+  // the app page, not /blank: nebulas.js imports lit-html through the page's import map
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
   const out = await page.evaluate(async () => {
     const m = await import('/src/nebulas.js');
     // a 300-star core on a 10x10 grid around (5, 5), plus an island of 10 stars far away at (60, 5)
