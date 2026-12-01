@@ -86,6 +86,16 @@ const zoomCase = async (page, fn, args) => {
   }, [fn, args]);
 };
 
+test('view spring: pan and zoom share one critically damped spring (the galaxy zoom-out no longer bounces)', async (page) => {
+  if (page.url() === 'about:blank') await page.goto(`http://localhost:${server.address().port}/blank`);
+  const s = await page.evaluate(async () => (await import('/src/pan.js')).VIEW_SPRING);
+  assert.ok(s.damping * s.damping >= 4 * s.stiffness * s.mass - 1e-6, 'underdamped: it would overshoot');
+  assert.strictEqual(s.overshootClamping, true);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'svg.js'), 'utf8');
+  assert.strictEqual((src.match(/useSpring2\(\{ \.\.\.VIEW_SPRING,/g) || []).length, 3, 'x, y and k all use VIEW_SPRING');
+  assert.ok(!/stiffness: \d+, damping: \d+, mass: \d+/.test(src), 'no per-spring constants left in svg.js');
+});
+
 test('zoomScaleFor: a tight neighbourhood keeps the old range (0.15 at zoom 1, 1 at zoom 5)', async (page) => {
   const tight = { xValues: [5, 5.01], yValues: [5, 5.01] };
   assert.strictEqual(await zoomCase(page, 'zoomScaleFor', { zoomLevel: 5, ...tight }), 1);

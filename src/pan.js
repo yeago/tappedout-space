@@ -35,6 +35,13 @@ export const panFor = ({ focusedDeck, zoomLevel, xValues, yValues, xScale, yScal
 // Zoom 1 now fits the whole neighbourhood (with a margin) when that needs more room than 0.15,
 // and the levels in between step evenly in ratio, so each click zooms by the same factor.
 export const MIN_ZOOM_SCALE = 0.15;
+
+// One spring for the view's pan (x, y) and zoom (k): the same speed and critically damped, so they move together and
+// never overshoot. They used to differ (zoom: stiffness 150, mass 3, overdamped; pan: stiffness 100, mass 10,
+// underdamped and about twice as slow), so zooming out to the galaxy shrank the map around the old centre first and
+// then slid it across late and past its mark: "the transition to the galaxy view bounces strangely" (2026-12-01).
+// The screen position is zoom x pan, so they must arrive together. overshootClamping is the guard for retargets.
+export const VIEW_SPRING = { stiffness: 150, mass: 3, damping: 2 * Math.sqrt(150 * 3), overshootClamping: true };
 export const GALAXY_MARGIN = 0.92; // zoom 0 shows the whole map, a little inside the edges
 export const zoomScaleFor = ({ zoomLevel, xValues, yValues, xScale, yScale, width, height, k, margin = 1.2 }) => {
   if (zoomLevel < 1 && k > 0) return GALAXY_MARGIN / k; // the galaxy: the whole format in view
