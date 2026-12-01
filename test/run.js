@@ -150,30 +150,28 @@ test('zoom gauge: its cursor spring is critically damped (it bounced)', async ()
   assert.ok(src.includes('stiffness: 200, mass: 1, damping: 2 * Math.sqrt(200), overshootClamping: true'));
 });
 
-test('zoomScaleFor: a tight neighbourhood keeps the old range (0.15 at the neighbourhood level, 2; 1 at zoom 5)', async (page) => {
-  const tight = { xValues: [5, 5.01], yValues: [5, 5.01] };
-  assert.strictEqual(await zoomCase(page, 'zoomScaleFor', { zoomLevel: 5, ...tight }), 1);
-  assert.ok(Math.abs(await zoomCase(page, 'zoomScaleFor', { zoomLevel: 2, ...tight }) - 0.15) < 1e-9);
+test('zoomScaleFor: the four stops (galaxy, regional, neighbourhood, hyper close) are each clearly different', async (page) => {
+  // A neighbourhood spanning 4 x 6 px of a 200 x 100 map: with the 1.2 margin it fits at min(200/4.8, 100/7.2)/100.
+  const wide = { xValues: [1, 1.4], yValues: [1, 1.6] };
+  const zs = [];
+  for (const zoomLevel of [0, 1, 2, 3]) zs.push(await zoomCase(page, 'zoomScaleFor', { zoomLevel, ...wide }));
+  assert.ok(Math.abs(zs[0] - 0.92 / 100) < 1e-12, `galaxy ${zs[0]}`);          // the whole map
+  assert.ok(Math.abs(zs[2] - (100 / 7.2) / 100) < 1e-9, `neighbourhood ${zs[2]}`); // fits the neighbourhood
+  assert.ok(Math.abs(zs[3] - zs[2] * 3.5) < 1e-12, `hyper close ${zs[3]}`);
+  const regional = zs[1] / zs[0];
+  assert.ok(regional >= 3 - 1e-9 && regional <= 4.5 + 1e-9, `regional is ${regional}x the galaxy`);
+  for (let i = 1; i < 4; i++) assert.ok(zs[i] / zs[i - 1] >= 1.5, `stop ${i} too close to ${i - 1}: ${zs}`);
 });
 
-test('zoomScaleFor: zoom 2 fits a widely spread neighbourhood, and the levels in from it step evenly', async (page) => {
-  // Span 4 units = 40 px across, 60 px tall; with the 1.2 margin it fits at min(200/48, 100/72)/100.
-  const wide = { xValues: [1, 5], yValues: [1, 7] };
-  const z2 = await zoomCase(page, 'zoomScaleFor', { zoomLevel: 2, ...wide });
-  assert.ok(Math.abs(z2 - (100 / 72) / 100) < 1e-9, `zoom 2 was ${z2}`);
-  const zs = [];
-  for (const zoomLevel of [2, 3, 4, 5]) zs.push(await zoomCase(page, 'zoomScaleFor', { zoomLevel, ...wide }));
-  const ratios = zs.slice(1).map((z, i) => z / zs[i]);
-  ratios.forEach((r) => assert.ok(Math.abs(r - ratios[0]) < 1e-9, `uneven steps ${ratios}`));
-});
-
-test('zoomScaleFor: zoom 0 is the whole map, zoom 1 a third of the way (in ratio) to the neighbourhood at zoom 2', async (page) => {
-  const wide = { xValues: [1, 5], yValues: [1, 7] };
-  const zs = [];
-  for (const zoomLevel of [0, 1, 2]) zs.push(await zoomCase(page, 'zoomScaleFor', { zoomLevel, ...wide }));
-  assert.ok(Math.abs(zs[0] - 0.92 / 100) < 1e-12, `zoom 0 was ${zs[0]}`); // the whole map (k * z = 0.92) in view
-  assert.ok(zs[0] < zs[1] && zs[1] < zs[2], `${zs}`);
-  assert.ok(Math.abs(zs[1] - Math.pow(zs[0], 2 / 3) * Math.pow(zs[2], 1 / 3)) < 1e-12, 'zoom 1 is a third of the way in');
+test('zoomScaleFor: a dense format sits a little further in at the regional stop, but at most 1.5x', async (page) => {
+  // k = 1000: a big map, so neighbourhoods are a small part of it, as on the site
+  const tight = { xValues: [5, 5.01], yValues: [5, 5.01], k: 1000 };  // a dense format's tight neighbourhood
+  const wide = { xValues: [1, 1.4], yValues: [1, 1.6], k: 1000 };      // a sparse one
+  const at = async (v) => [await zoomCase(page, 'zoomScaleFor', { zoomLevel: 0, ...v }), await zoomCase(page, 'zoomScaleFor', { zoomLevel: 1, ...v })];
+  const [g1, r1] = await at(tight), [g2, r2] = await at(wide);
+  assert.ok(r1 / g1 > r2 / g2, 'denser is deeper');
+  assert.ok((r1 / g1) / (r2 / g2) <= 1.5 + 1e-9, 'but not by much');
+  assert.ok(await zoomCase(page, 'zoomScaleFor', { zoomLevel: 3, ...tight }) <= 1);  // hyper close never past the old closest view
 });
 
 test('deckRadiusFor: normal radius at usual zooms, larger only when decks would be under 5 px', async (page) => {
@@ -331,8 +329,10 @@ test('zoom: the control steps down to 0 (the galaxy) and no further; ?zoom=0 is 
     const m = await import('/src/use-zoom-levels.js');
     return { getZoomLevel: [m.getZoomLevel(new URLSearchParams('zoom=0')), m.getZoomLevel(new URLSearchParams('zoom=-3'))], MIN: m.MIN, MAX: m.MAX };
   });
-  assert.deepStrictEqual([getZoomLevel, MIN, MAX], [[0, 0], 0, 5]);
-  assert.strictEqual(await page.$$eval('.zoom-guage-tick', (xs) => xs.length), 6);
+  assert.deepStrictEqual([getZoomLevel, MIN, MAX], [[0, 0], 0, 3]);
+  assert.strictEqual(await page.$$eval('.zoom-guage-tick', (xs) => xs.length), 4);  // the gauge shows the four stops
+  const old = await page.evaluate(async () => (await import('/src/use-zoom-levels.js')).getZoomLevel(new URLSearchParams('zoom=5')));
+  assert.strictEqual(old, 3);  // an old link's zoom=5 lands on hyper close
 });
 
 test('page strips: the map draws only right of the left inset and above the bottom inset; nothing scrolls sideways', async (page) => {

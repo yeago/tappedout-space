@@ -76,10 +76,10 @@ export const reinReply = (json) => {
 export const hue = (i) => `hsl(${(i * 137.508) % 360}, 85%, 60%)`;
 
 // Opacity by zoom level (0 = the galaxy … 5 = closest).
-export const CLOUD_OPACITY = { 0: 1, 1: 0.9, 2: 0.6, 3: 0.3, 4: 0.12, 5: 0 };
+export const CLOUD_OPACITY = { 0: 1, 1: 0.75, 2: 0.3, 3: 0 };  // galaxy, regional, neighbourhood, hyper close
 // Zoomed all the way out the galaxy reads as the universe view (the user: "more constellations can show on galaxy view"):
 // every named nebula is a candidate there, and the tiny ones show as small rings from level 0 (named on hover).
-export const LABELS_SHOWN = { 0: 60, 1: 60, 2: 40, 3: 24, 4: 12, 5: 8 };  // collisions thin them (placeLabels)
+export const LABELS_SHOWN = { 0: 60, 1: 60, 2: 16, 3: 8 };  // collisions thin them (placeLabels)
 export const TINY_FROM_ZOOM = 0;
 export const cloudOpacity = (zoomLevel) => CLOUD_OPACITY[Math.round(zoomLevel)] ?? 0;
 

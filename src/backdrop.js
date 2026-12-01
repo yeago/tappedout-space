@@ -7,7 +7,7 @@ import { svg } from "./packages.js";
 
 // Opacity per zoom level (0 = the galaxy, the whole format … 5 = closest): bright in the galaxy view, fading as you
 // zoom in, gone close in. At 1–3 only the few stars inside the neighbourhood are on screen anyway.
-export const STAR_OPACITY = { 0: 0.9, 1: 0.6, 2: 0.35, 3: 0.15, 4: 0, 5: 0 };
+export const STAR_OPACITY = { 0: 0.9, 1: 0.55, 2: 0.25, 3: 0 };  // galaxy, regional, neighbourhood, hyper close
 export const STAR_PX = 1.6; // star radius on screen, whatever the zoom
 
 // The galaxy's own palette (the user's pick, 2026-11-30: "make the colors more extreme"): one colour per colour

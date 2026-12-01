@@ -6,9 +6,12 @@ import { justDragged } from "./camera.js";
 // zoom: [0, 1, 2, 3, 4, 5]
 
 // 0 is the galaxy: the deck's whole format, with the backdrop stars; 1 fits the deck's neighbourhood.
-export const MAX = 5;
+// The user's ladder (2026-12-01): "universe -> galaxy -> local regional neighborhoods -> zoom 1 -> hyper close".
+// 0 galaxy, 1 regional, 2 neighbourhood ("zoom 1"), 3 hyper close; the universe above the galaxy comes with the Dec 3
+// URL merge. Old links with zoom=4 or 5 land on hyper close.
+export const MAX = 3;
 export const MIN = 0;
-const DEFAULT_ZOOM_LEVEL = 5;
+const DEFAULT_ZOOM_LEVEL = 2;
 const initialState = 0;
 
 

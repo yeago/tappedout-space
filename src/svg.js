@@ -162,7 +162,10 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
   const cam = camera();
   // Zoomed out to the nebulas or the galaxy, the neighbourhood's dots are just an odd oval (the user: "hide the
   // neighbor space dots on deck nebula view"): fade them out (your own deck stays) and back in closer.
-  const hideNeighbours = zoomLevel <= 1 || cam.s < 0.6;
+  // Galaxy: no dots. Regional: the dots start to come in (faint) around your deck, which stays a planet. Closer: all.
+  const hideNeighbours = zoomLevel < 1 || cam.s < 0.6;
+  const faintNeighbours = !hideNeighbours && zoomLevel < 2;
+  const planet = zoomLevel < 2 || cam.s < 0.6;
   const toScreen = (X, Y) => { const [px, py] = pre(X, Y); return [cam.x + cam.s * px, cam.y + cam.s * py]; };
   toMap.current = (e) => {
     const el = e.currentTarget || e.target.closest("svg");
@@ -182,7 +185,7 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
   useEffect(() => {
     if (!picked || !picked.nebula) return;
     const [px, py] = pre(xScale(picked.nebula.label[0]), yScale(picked.nebula.label[1]));
-    flyTo(px, py, zoomLevel <= 1 ? 2.5 : zoomLevel <= 3 ? 1.6 : 1);
+    flyTo(px, py, zoomLevel < 1 ? 2.5 : zoomLevel < 2 ? 1.6 : 1);
   }, [picked]);
   return html`
     <svg
@@ -191,10 +194,11 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
       viewBox="${viewBox}"
       xmlns="http://www.w3.org/2000/svg"
       style="display: block; width: ${width}px; height: ${height}px; margin-left: ${insetLeft}px; overflow: hidden; touch-action: none"
-      class="space-map${hideNeighbours ? " neighbours-hidden" : ""} ${css`
+      class="space-map${hideNeighbours ? " neighbours-hidden" : faintNeighbours ? " neighbours-faint" : ""} ${css`
         &.dragging, &.dragging .deck { cursor: grabbing; }
         .deck { transition: opacity .5s ease; }
         &.neighbours-hidden .deck:not([data-focused="true"]) { opacity: 0; pointer-events: none; }
+        &.neighbours-faint .deck:not([data-focused="true"]) { opacity: .35; }
         --circumference: ${circumference};
         --r: ${r}px;
 
@@ -312,7 +316,7 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
               cx: xScale(deck.x),
               cy: yScale(deck.y),
               // zoomed out, your own deck is a "planet": at least 7 px across on screen, with its ring and halo
-              r: hideNeighbours && deck.slug === focused ? Math.max(r * 2.5, 7 / Math.max(panK * view.k * cam.s, 1e-6)) : r,
+              r: planet && deck.slug === focused ? Math.max(r * 2.5, 7 / Math.max(panK * view.k * cam.s, 1e-6)) : r,
               highlighted: deck.slug === highlighted,
               focused: deck.slug === focused,
               circumference

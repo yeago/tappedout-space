@@ -16,7 +16,7 @@ export const panFor = ({ focusedDeck, zoomLevel, xValues, yValues, xScale, yScal
   // centre on the whole neighbourhood (the deck included); from there in, on the deck. (Blending
   // the two landed in the empty gap when a deck sits far from its cluster.)
   const mid = (values, fallback) => values.length ? (Math.min(...values) + Math.max(...values)) / 2 : fallback;
-  const t = zoomLevel <= 2 ? 0 : 1;  // levels 1 and 2 (between the galaxy and the neighbourhood, and the neighbourhood)
+  const t = zoomLevel <= 2 ? 0 : 1;  // regional and the neighbourhood centre on the neighbourhood; hyper close on the deck
   const centerX = galaxy ? width / 2 : xScale(mid(xValues, focusedDeck.x) * (1 - t) + focusedDeck.x * t);
   const centerY = galaxy ? height / 2 : yScale(mid(yValues, focusedDeck.y) * (1 - t) + focusedDeck.y * t);
 
@@ -68,6 +68,7 @@ const viewAtOut = (from, to, p, cx, cy, panK) => {
 export const viewAt = (from, to, p, cx, cy, panK) =>
   to.k > from.k ? viewAtOut(to, from, 1 - p, cx, cy, panK) : viewAtOut(from, to, p, cx, cy, panK);
 export const GALAXY_MARGIN = 0.92; // zoom 0 shows the whole map, a little inside the edges
+export const REGIONAL_MIN = 3, REGIONAL_MAX = 4.5;
 export const zoomScaleFor = ({ zoomLevel, xValues, yValues, xScale, yScale, width, height, k, margin = 1.2 }) => {
   if (zoomLevel < 1 && k > 0) return GALAXY_MARGIN / k; // the galaxy: the whole format in view
   let zMin = MIN_ZOOM_SCALE;
@@ -78,18 +79,20 @@ export const zoomScaleFor = ({ zoomLevel, xValues, yValues, xScale, yScale, widt
     const fit = Math.min(width / Math.max(spanX * margin, 1e-9), height / Math.max(spanY * margin, 1e-9)) / k;
     if (fit < zMin) zMin = fit;
   }
-  // The ladder (2026-12-01, the user: "1st level will be universe, 2nd galaxy, 3rd is too zoomed in, it should be
-  // in-between. then the drill down from there can bring in local dots"): 0 the galaxy; 1 the nebula/region scale, a
-  // third of the way (in ratio) from the galaxy to the neighbourhood, with no neighbour dots yet; 2 the neighbourhood,
-  // where the dots come in; then even steps in to 5. (The universe above the galaxy comes with the Dec 3 URL merge,
-  // which brings every format into this page.)
+  // The user's ladder (2026-12-01): 0 galaxy, 1 "local regional neighborhoods", 2 "zoom 1" (the neighbourhood),
+  // 3 "hyper close"; each clearly different. Regional shows about a quarter of the galaxy's width: a third of the way
+  // (in ratio) to the neighbourhood, held between 3x and 4.5x the galaxy, so a dense format (Commander, whose
+  // neighbourhoods are tighter) sits a little further in, "but not by much" (at most 1.5x).
   if (zoomLevel < 2) {
     const galaxy = k > 0 ? GALAXY_MARGIN / k : zMin;
-    return galaxy < zMin ? Math.pow(galaxy, 2 / 3) * Math.pow(zMin, 1 / 3) : zMin;
+    if (!(galaxy < zMin)) return zMin;
+    const regional = galaxy * Math.min(REGIONAL_MAX, Math.max(REGIONAL_MIN, Math.pow(zMin / galaxy, 1 / 3)));
+    return Math.min(regional, Math.sqrt(galaxy * zMin));  // a small map: never past halfway to the neighbourhood
   }
-  const level = Math.min(zoomLevel, 5);
-  return zMin * Math.pow(1 / zMin, (level - 2) / 3);
+  if (zoomLevel < 3) return zMin;                 // 2: the neighbourhood ("zoom 1")
+  return Math.min(1, zMin * HYPER_CLOSE);         // 3: hyper close
 };
+export const HYPER_CLOSE = 3.5;
 
 // A deck's radius in map units: 0.1 normally; larger only when the view is zoomed out so far that a deck
 // would be drawn smaller than MIN_DOT_PX across (zoom 1 on a widely spread neighbourhood).
