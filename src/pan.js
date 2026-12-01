@@ -78,13 +78,14 @@ export const zoomScaleFor = ({ zoomLevel, xValues, yValues, xScale, yScale, widt
     const fit = Math.min(width / Math.max(spanX * margin, 1e-9), height / Math.max(spanY * margin, 1e-9)) / k;
     if (fit < zMin) zMin = fit;
   }
-  // The ladder (2026-12-01, the user: "can the 2nd zoom be less extreme because then we don't reveal smaller nebulas"):
-  // 0 the galaxy, 1 halfway (in ratio) between the galaxy and the neighbourhood, 2 the neighbourhood, then even steps
-  // in to 5. Zoom 1 used to be the neighbourhood, so one click out from it jumped straight to the whole galaxy and the
-  // mid-sized and small nebulas never had a level of their own.
+  // The ladder (2026-12-01, the user: "1st level will be universe, 2nd galaxy, 3rd is too zoomed in, it should be
+  // in-between. then the drill down from there can bring in local dots"): 0 the galaxy; 1 the nebula/region scale, a
+  // third of the way (in ratio) from the galaxy to the neighbourhood, with no neighbour dots yet; 2 the neighbourhood,
+  // where the dots come in; then even steps in to 5. (The universe above the galaxy comes with the Dec 3 URL merge,
+  // which brings every format into this page.)
   if (zoomLevel < 2) {
     const galaxy = k > 0 ? GALAXY_MARGIN / k : zMin;
-    return galaxy < zMin ? Math.sqrt(galaxy * zMin) : zMin;
+    return galaxy < zMin ? Math.pow(galaxy, 2 / 3) * Math.pow(zMin, 1 / 3) : zMin;
   }
   const level = Math.min(zoomLevel, 5);
   return zMin * Math.pow(1 / zMin, (level - 2) / 3);

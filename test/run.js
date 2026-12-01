@@ -167,13 +167,13 @@ test('zoomScaleFor: zoom 2 fits a widely spread neighbourhood, and the levels in
   ratios.forEach((r) => assert.ok(Math.abs(r - ratios[0]) < 1e-9, `uneven steps ${ratios}`));
 });
 
-test('zoomScaleFor: zoom 0 is the whole map, zoom 1 halfway (in ratio) to the neighbourhood at zoom 2', async (page) => {
+test('zoomScaleFor: zoom 0 is the whole map, zoom 1 a third of the way (in ratio) to the neighbourhood at zoom 2', async (page) => {
   const wide = { xValues: [1, 5], yValues: [1, 7] };
   const zs = [];
   for (const zoomLevel of [0, 1, 2]) zs.push(await zoomCase(page, 'zoomScaleFor', { zoomLevel, ...wide }));
   assert.ok(Math.abs(zs[0] - 0.92 / 100) < 1e-12, `zoom 0 was ${zs[0]}`); // the whole map (k * z = 0.92) in view
   assert.ok(zs[0] < zs[1] && zs[1] < zs[2], `${zs}`);
-  assert.ok(Math.abs(zs[1] - Math.sqrt(zs[0] * zs[2])) < 1e-12, 'zoom 1 is the ratio midpoint');
+  assert.ok(Math.abs(zs[1] - Math.pow(zs[0], 2 / 3) * Math.pow(zs[2], 1 / 3)) < 1e-12, 'zoom 1 is a third of the way in');
 });
 
 test('deckRadiusFor: normal radius at usual zooms, larger only when decks would be under 5 px', async (page) => {
@@ -625,6 +625,13 @@ test('labels: an outlying small nebula outranks a crowded central one of similar
     return labelOrder([n('Big', 0.3, 0, 0), n('Mid', 0.1, 1, 0), n('Central small', 0.05, 0.5, 0.5), n('Far island', 0.04, 20, 20)]).map((x) => x.name);
   });
   assert.deepStrictEqual(order, ['Big', 'Far island', 'Mid', 'Central small']);  // the island jumps ahead of bigger central ones
+  const byGlow = await page.evaluate(async () => {
+    const { labelOrder } = await import('/src/nebulas.js');
+    const n = (k, name, share, x) => ({ n: k, name, share, label: [x, 0] });
+    const glow = [[0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 0]];  // nebula 1 glows three times as strongly
+    return labelOrder([n(0, 'Bigger share, faint', 0.3, 0), n(1, 'Bright', 0.1, 0.1), n(2, 'Dim', 0.05, 0.05)], glow).map((x) => x.name);
+  });
+  assert.strictEqual(byGlow[0], 'Bright');  // glow strength, not deck share, is the size weight
 });
 
 test('badge: names the galaxy, and the nebula once one is picked; slugs match Django slugify', async (page) => {
