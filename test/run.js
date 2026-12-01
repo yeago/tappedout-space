@@ -495,7 +495,7 @@ test('legend: inside the map area, clear of the page\'s ad column and sticky foo
     const leg = document.querySelector('details.legend'); leg.open = true;
     const b = leg.getBoundingClientRect(); return { left: b.left, bottom: innerHeight - b.bottom };
   });
-  assert.strictEqual(Math.round(box.left), 324 + 12);   // right of the ad column, never over the 300x600
+  assert.ok(box.left >= 324, 'clear of the ad column: ' + box.left);  // bottom centre on desktop
   assert.strictEqual(Math.round(box.bottom), 90 + 12);  // above the sticky footer
 });
 
@@ -669,6 +669,18 @@ test('labels: no two visible nebula names overlap on screen', async (page) => {
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
     const [a, b] = [boxes[i], boxes[j]];
     assert.ok(!(a[0] < b[2] - 1 && b[0] < a[2] - 1 && a[1] < b[3] - 1 && b[1] < a[3] - 1), JSON.stringify([a, b]));
+  }
+});
+
+test('legend: clear of the ad column even before the ad fills (no left inset yet), at common desktop widths', async (page) => {
+  await page.addInitScript(() => { window.deckSpaceInsetBottom = 90; });   // no deckSpaceInsetLeft: the ad hasn't filled
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  for (const [w, h] of [[1024, 700], [1280, 720], [1366, 768], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=1`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('details.legend');
+    const left = await page.evaluate(() => { const l = document.querySelector('details.legend'); l.open = true; return l.getBoundingClientRect().left; });
+    assert.ok(left > 12 + 300 + 4, `${w}x${h}: legend at x=${left} would overlap the 300px ad column`);
   }
 });
 
