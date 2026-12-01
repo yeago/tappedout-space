@@ -605,6 +605,28 @@ test('nebulas: a link with &nebula= opens on that nebula', async (page) => {
   assert.notStrictEqual(await camOf(page), 'translate(0 0) scale(1)');
 });
 
+test('neighbours: their dots fade out at the nebula and galaxy levels (your deck stays) and back in closer', async (page) => {
+  await openNebulas(page, 0);
+  const op = () => page.$$eval('circle.deck', (cs) => cs.map((c) => [c.dataset.focused, getComputedStyle(c).opacity]));
+  await page.waitForTimeout(700);
+  const out = await op();
+  assert.ok(out.filter(([f]) => f !== 'true').every(([, o]) => o === '0'), JSON.stringify(out.slice(0, 3)));
+  assert.ok(out.some(([f, o]) => f === 'true' && o === '1'));
+  await page.evaluate((slug) => { location.hash = slug + '?zoom=3'; }, SLUG);
+  await page.waitForTimeout(900);
+  assert.ok((await op()).every(([, o]) => o === '1'));
+});
+
+test('labels: an outlying small nebula outranks a crowded central one of similar size', async (page) => {
+  await page.goto(`http://localhost:${server.address().port}/`, { waitUntil: 'domcontentloaded' });
+  const order = await page.evaluate(async () => {
+    const { labelOrder } = await import('/src/nebulas.js');
+    const n = (name, share, x, y) => ({ name, share, label: [x, y] });
+    return labelOrder([n('Big', 0.3, 0, 0), n('Mid', 0.1, 1, 0), n('Central small', 0.05, 0.5, 0.5), n('Far island', 0.04, 20, 20)]).map((x) => x.name);
+  });
+  assert.deepStrictEqual(order, ['Big', 'Far island', 'Mid', 'Central small']);  // the island jumps ahead of bigger central ones
+});
+
 test('badge: names the galaxy, and the nebula once one is picked; slugs match Django slugify', async (page) => {
   await openNebulas(page, 0);
   const before = await page.$eval('.galaxy-badge', (b) => b.textContent.replace(/\s+/g, ' ').trim());

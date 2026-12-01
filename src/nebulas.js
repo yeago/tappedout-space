@@ -174,12 +174,24 @@ export const nebulaSlug = (n) => String((n && (n.name || n.themes[0])) || "")
   .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
   .replace(/[^\w\s-]/g, "").replace(/[-\s]+/g, "-").replace(/^[-_]+|[-_]+$/g, "");
 
+// Which names come first when they compete (the user: "a nebula could be big and central on account of its size but a
+// far away nebula can be top-level because its still a feature to wonder about"): size and remoteness from the
+// galaxy's middle both count, so outlying islands earn a name at galaxy scale and crowded central ones defer.
+export const labelOrder = (list) => {
+  if (list.length < 3) return list.slice();
+  const cx = list.reduce((a, n) => a + n.label[0], 0) / list.length, cy = list.reduce((a, n) => a + n.label[1], 0) / list.length;
+  const far = list.map((n) => Math.hypot(n.label[0] - cx, n.label[1] - cy));
+  const maxFar = Math.max(...far) || 1, maxShare = Math.max(...list.map((n) => n.share || 0)) || 1;
+  const score = (n, i) => 0.6 * Math.sqrt((n.share || 0) / maxShare) + 0.4 * (far[i] / maxFar);
+  return list.map((n, i) => [score(n, i), i, n]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map((x) => x[2]);
+};
+
 const labelText = (n) => (n.name || n.themes[0] || "").toUpperCase();
 
 export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, camScale = 1, toScreen, width, height, picked, hidden }) => {
   if (!nebulas || hidden) return "";
   const level = Math.round(zoomLevel);
-  const shown = (nebulas.nebulas || []).slice(0, LABELS_SHOWN[level] || 0);
+  const shown = labelOrder(nebulas.nebulas || []).slice(0, LABELS_SHOWN[level] || 0);
   const px = labelPx(camScale);
   const size = px / Math.max(scale, 1e-6);
   const places = toScreen
