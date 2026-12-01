@@ -25,11 +25,35 @@ export const reiner = (params) => {
   };
 };
 
-// Every coordinate in the API reply, reined (the decks, the backdrop stars, the glow points, the label spots).
+// The rein's parameters from a sample of the format's points, exactly as the server's nebula build does
+// (tappedout nebulas_core.rein): centre = the median, unchanged out to the 80th-percentile radius, nothing beyond 1.3x
+// the 90th. Used when the reply has no nebula build (the backdrop is an unbiased sample of the whole format).
+export const REIN_FROM = 80, REIN_CAP = 1.3, REIN_MIN_POINTS = 200;
+const percentile = (sorted, p) => {
+  if (!sorted.length) return 0;
+  const i = (sorted.length - 1) * p / 100, lo = Math.floor(i), hi = Math.ceil(i);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
+};
+const median = (values) => percentile([...values].sort((a, b) => a - b), 50);
+export const reinParams = (points) => {
+  const pts = (points || []).filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (pts.length < REIN_MIN_POINTS) return null;
+  const cx = median(pts.map((p) => p.x)), cy = median(pts.map((p) => p.y));
+  const radii = pts.map((p) => Math.hypot(p.x - cx, p.y - cy)).sort((a, b) => a - b);
+  const r0 = percentile(radii, REIN_FROM);
+  const cap = Math.max(r0 * 1.05, REIN_CAP * percentile(radii, 90));
+  return { cx, cy, r0, cap };
+};
+
+// Every coordinate in the API reply, reined. With a nebula build its own parameters are used; without one (nebulas off,
+// or not built yet) they come from the backdrop, so far outlying islands no longer stretch the map (the user,
+// 2026-12-01: "significant islanding").
 export const reinReply = (json) => {
-  const neb = json && json.nebulas;
-  if (!neb || !neb.rein) return json;
-  const f = reiner(neb.rein);
+  if (!json) return json;
+  const neb = json.nebulas;
+  const params = (neb && neb.rein) || reinParams(json.backdrop);
+  if (!params) return json;
+  const f = reiner(params);
   // raw_x/raw_y and glow_raw keep the model's own coordinates: "which nebula is this deck in" votes on them, exactly
   // as the deck page's card does on the server (tappedout #3989)
   const at = (p) => { const [x, y] = f(p.x, p.y); return { ...p, x, y, raw_x: p.x, raw_y: p.y }; };
@@ -39,13 +63,13 @@ export const reinReply = (json) => {
     limit_coordinates: undefined, // the reined map has new bounds: the page fits what it draws
     nodes: (json.nodes || []).map(at),
     backdrop: (json.backdrop || []).map(at),
-    nebulas: {
+    nebulas: neb ? {
       ...neb,
       glow: (neb.glow || []).map(pair),
       glow_raw: neb.glow || [],
       nebulas: (neb.nebulas || []).map((n) => ({ ...n, label: f(n.label[0], n.label[1]) })),
       tiny: (neb.tiny || []).map((t) => ({ ...t, label: f(t.label[0], t.label[1]) })),
-    },
+    } : neb,
   };
 };
 
