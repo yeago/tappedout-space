@@ -92,7 +92,7 @@ test('view spring: pan and zoom share one critically damped spring (the galaxy z
   assert.ok(s.damping * s.damping >= 4 * s.stiffness * s.mass - 1e-6, 'underdamped: it would overshoot');
   assert.strictEqual(s.overshootClamping, true);
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'svg.js'), 'utf8');
-  assert.strictEqual((src.match(/useSpring2\(\{ \.\.\.VIEW_SPRING,/g) || []).length, 3, 'x, y and k all use VIEW_SPRING');
+  assert.strictEqual((src.match(/useSpring2\(\{ \.\.\.VIEW_SPRING,/g) || []).length, 1, 'one progress spring drives pan and zoom (#29)');
   assert.ok(!/stiffness: \d+, damping: \d+, mass: \d+/.test(src), 'no per-spring constants left in svg.js');
 });
 
@@ -374,7 +374,7 @@ const withNebulas = () => {
   return JSON.stringify(json);
 };
 
-test('nebulas: one baked layer replaces the SVG stars, labels limited at galaxy scale, the card names the nebula', async (page) => {
+test('nebulas: one baked layer replaces the SVG stars, labels at galaxy scale, the card names the nebula', async (page) => {
   const body = withNebulas();
   await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
   await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=0`, { waitUntil: 'domcontentloaded' });
@@ -391,7 +391,7 @@ test('nebulas: one baked layer replaces the SVG stars, labels limited at galaxy 
   assert.strictEqual(out.layer, 1);
   assert.strictEqual(out.href, 'data:image/png;base64,');
   assert.strictEqual(out.svgStars, 0); // baked into the layer
-  assert.strictEqual(out.labels, 5); // the biggest five at galaxy scale
+  assert.strictEqual(out.labels, 7); // every nebula is named; collisions hide some (see the label tests)
   assert.strictEqual(out.tiny, 0); // tiny ones only zoomed in
   assert.ok(out.hud.includes('This deck is in The Zombie Horde'), out.hud);
   await page.evaluate((slug) => { location.hash = slug + '?zoom=2'; }, SLUG);
@@ -489,6 +489,110 @@ test('legend: inside the map area, clear of the page\'s ad column and sticky foo
   });
   assert.strictEqual(Math.round(box.left), 324 + 12);   // right of the ad column, never over the 300x600
   assert.strictEqual(Math.round(box.bottom), 90 + 12);  // above the sticky footer
+});
+
+// ---- free camera, clickable nebulas, label placement (2026-12-01) --------------------------------------------
+const blank = async (page) => { if (page.url() === 'about:blank') await page.goto(`http://localhost:${server.address().port}/blank`); };
+
+test('camera: zoomAround keeps the pointer still; clampCam keeps the centre over the map', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    const { zoomAround, clampCam, CAM_MAX } = await import('/src/camera.js');
+    const c = { x: 10, y: -20, s: 1.5 };
+    const z = zoomAround(c, 2, 300, 200);
+    const before = [(300 - c.x) / c.s, (200 - c.y) / c.s], after = [(300 - z.x) / z.s, (200 - z.y) / z.s];
+    const box = { x0: 0, y0: 0, x1: 1000, y1: 600 };
+    return { before, after, s: z.s, capped: zoomAround(c, 1e6, 0, 0).s === CAM_MAX,
+      far: clampCam({ x: -99999, y: 99999, s: 1 }, box, 1000, 600), inside: clampCam({ x: 50, y: -40, s: 1 }, box, 1000, 600) };
+  });
+  assert.deepStrictEqual(out.after.map(Math.round), out.before.map(Math.round));
+  assert.strictEqual(out.s, 3);
+  assert.ok(out.capped);
+  assert.deepStrictEqual(out.far, { x: -1000, y: 600, s: 1 });  // centre can go half a viewport past the edge, no further
+  assert.deepStrictEqual(out.inside, { x: 50, y: -40, s: 1 });  // inside the bounds nothing changes
+});
+
+test('labels: overlapping names are nudged a line, then the smaller one hides; off-screen names never block', async (page) => {
+  await blank(page);
+  const out = await page.evaluate(async () => {
+    const { placeLabels } = await import('/src/labels.js');
+    const same = [0, 1, 2, 3].map(() => ({ x: 100, y: 100, text: 'THE ZOMBIE HORDE' }));
+    return { same: placeLabels(same, 11, 800, 600),
+      apart: placeLabels([{ x: 100, y: 100, text: 'A' }, { x: 500, y: 100, text: 'B' }], 11, 800, 600),
+      off: placeLabels([{ x: -900, y: 100, text: 'GONE' }, { x: -900, y: 100, text: 'GONE TOO' }], 11, 800, 600) };
+  });
+  assert.deepStrictEqual(out.same.map((p) => p.crowded), [false, false, false, true]);
+  assert.deepStrictEqual(out.same.slice(0, 3).map((p) => Math.round(p.dy)), [0, -18, 18]);
+  assert.deepStrictEqual(out.apart.map((p) => [p.dy, p.crowded]), [[0, false], [0, false]]);
+  assert.deepStrictEqual(out.off.map((p) => p.crowded), [false, false]);
+});
+
+const camOf = (page) => page.$eval('#space-camera', (g) => g.getAttribute('transform'));
+const openNebulas = async (page, zoom = 0) => {
+  const body = withNebulas();
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=${zoom}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  await page.waitForTimeout(900);
+};
+
+test('camera: drag pans (no deck opens), the wheel zooms smoothly without changing the level, keys move, 0 goes home', async (page) => {
+  await openNebulas(page, 3);
+  assert.strictEqual(await camOf(page), 'translate(0 0) scale(1)');
+  await page.mouse.move(500, 300);
+  await page.mouse.down();
+  await page.mouse.move(560, 330, { steps: 6 });
+  await page.waitForTimeout(150);  // a slow release: no glide
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  const dragged = await camOf(page);
+  assert.ok(/translate\(60 30\) scale\(1\)/.test(dragged), dragged);
+  assert.ok((await page.evaluate(() => location.hash)).startsWith('#' + SLUG + '?zoom=3'));
+  await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(200);
+  const zoomed = await camOf(page);
+  assert.ok(Number(/scale\(([\d.]+)\)/.exec(zoomed)[1]) > 1.2, zoomed);
+  assert.ok((await page.evaluate(() => location.hash)).endsWith('zoom=3'));  // the level is untouched
+  const t0 = await camOf(page);
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(300);
+  assert.notStrictEqual(await camOf(page), t0);
+  await page.keyboard.press('0');
+  await page.waitForTimeout(500);
+  assert.strictEqual(await camOf(page), 'translate(0 0) scale(1)');
+});
+
+test('nebulas: a name is clickable (flies there, the card lists the nebula and its decks); the picker jumps too', async (page) => {
+  await openNebulas(page, 0);
+  const visible = await page.$$('g.nebula-labels text.nebula-label:not(.crowded)');
+  assert.ok(visible.length >= 1);
+  const name = await visible[0].evaluate((t) => t.firstChild.textContent.trim());
+  await visible[0].click();
+  await page.waitForTimeout(900);
+  assert.notStrictEqual(await camOf(page), 'translate(0 0) scale(1)');  // flew
+  const hud = await page.$eval('.hud', (h) => h.textContent);
+  assert.ok(/Nebula/.test(hud) && hud.toUpperCase().includes(name), hud);
+  assert.ok((await page.evaluate(() => location.hash)).startsWith('#' + SLUG));  // no deck opened
+  const options = await page.$$eval('.nebula-picker option', (os) => os.length);
+  assert.strictEqual(options, 8);  // a prompt + the 7 nebulas
+  await page.selectOption('.nebula-picker select', '1');
+  await page.waitForTimeout(900);
+  assert.ok((await page.$eval('.hud', (h) => h.textContent)).includes('Hydra'));
+  await page.click('button.recentre');
+  await page.waitForTimeout(600);
+  assert.strictEqual(await camOf(page), 'translate(0 0) scale(1)');
+  assert.ok((await page.$eval('.hud', (h) => h.textContent)).includes('This deck is in'));
+});
+
+test('labels: no two visible nebula names overlap on screen', async (page) => {
+  await openNebulas(page, 0);
+  const boxes = await page.$$eval('g.nebula-labels text.nebula-label:not(.crowded)', (ts) => ts.map((t) => {
+    const r = t.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom];
+  }));
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const [a, b] = [boxes[i], boxes[j]];
+    assert.ok(!(a[0] < b[2] - 1 && b[0] < a[2] - 1 && a[1] < b[3] - 1 && b[1] < a[3] - 1), JSON.stringify([a, b]));
+  }
 });
 
 // ---- runner ----------------------------------------------------------------------------------

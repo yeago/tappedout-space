@@ -77,7 +77,7 @@ export const hue = (i) => `hsl(${(i * 137.508) % 360}, 85%, 60%)`;
 
 // Opacity by zoom level (0 = the galaxy … 5 = closest).
 export const CLOUD_OPACITY = { 0: 1, 1: 0.85, 2: 0.55, 3: 0.3, 4: 0.12, 5: 0 };
-export const LABELS_SHOWN = { 0: 5, 1: 8, 2: 12, 3: 16, 4: 0, 5: 0 };
+export const LABELS_SHOWN = { 0: 24, 1: 24, 2: 24, 3: 24, 4: 12, 5: 8 };  // collisions thin them (placeLabels)
 export const TINY_FROM_ZOOM = 2;
 export const cloudOpacity = (zoomLevel) => CLOUD_OPACITY[Math.round(zoomLevel)] ?? 0;
 
@@ -157,23 +157,73 @@ export const NebulaLayer = ({ layer, xScale, yScale, zoomLevel, hidden }) => {
     style="pointer-events:none;opacity:${opacity};transition:opacity .6s ease"/>`;
 };
 
-// Star-chart labels: small, soft, uppercase-tracked, with a faint halo; the biggest nebulas at galaxy scale, more as
-// you zoom; tiny nebulas only zoomed in, as faint rings named on hover. `scale` is screen px per map unit.
-export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, hidden }) => {
+// Star-chart labels: small, soft, uppercase-tracked, with a faint halo; tiny nebulas only zoomed in, as faint rings
+// named on hover. `scale` is screen px per map unit (camera included).
+// Since 2026-12-01 (the user: "I can't click over to other nebulas", "nebula names shouldn't overlap too much"): every
+// level names nebulas (biggest first, fewer close in), names are clickable (they fly there), and they're placed
+// without overlapping: a name that collides is nudged up or down a line, and if it still collides it hides (the
+// smaller nebula's), showing on hover or once you zoom in. Names grow a little as the camera zooms in.
+export { LABEL_PX, labelPx, placeLabels } from "./labels.js";
+import { labelPx, placeLabels } from "./labels.js";
+
+const labelText = (n) => (n.name || n.themes[0] || "").toUpperCase();
+
+export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, camScale = 1, toScreen, width, height, picked, hidden }) => {
   if (!nebulas || hidden) return "";
   const level = Math.round(zoomLevel);
   const shown = (nebulas.nebulas || []).slice(0, LABELS_SHOWN[level] || 0);
-  const size = 11 / Math.max(scale, 1e-6);
+  const px = labelPx(camScale);
+  const size = px / Math.max(scale, 1e-6);
+  const places = toScreen
+    ? placeLabels(shown.map((n) => { const [x, y] = toScreen(xScale(n.label[0]), yScale(n.label[1])); return { x, y, text: labelText(n) }; }), px, width, height)
+    : shown.map(() => ({ dy: 0, crowded: false }));
   const tiny = level >= TINY_FROM_ZOOM ? (nebulas.tiny || []) : [];
+  const fade = CLOUD_OPACITY[level] >= 0.3 ? 0.8 : 0.6;  // close in, the names are signposts over the decks
   return svg`<g class="nebula-labels" aria-hidden="true" style="font: 600 ${size}px Helvetica Neue, Arial, sans-serif; letter-spacing: ${size * 0.18}px">
+    <style>.nebula-label { cursor: pointer; } .nebula-label.crowded { fill-opacity: 0 !important; stroke-opacity: 0; }
+      .nebula-label.crowded:hover, .nebula-label:hover { fill-opacity: 1 !important; stroke-opacity: 1; }</style>
     ${tiny.map((t) => svg`<circle class="tiny-nebula" cx="${xScale(t.label[0])}" cy="${yScale(t.label[1])}"
       r="${Math.max(8 / scale, Math.abs(xScale(t.radius || 0) - xScale(0)))}"
       style="fill:${hue(t.parent)};fill-opacity:.07;stroke:${hue(t.parent)};stroke-opacity:.35;stroke-width:${1 / scale}">
       <title>${t.name}${t.commanders && t.commanders.length ? " · " + t.commanders.join(" · ") : ""}</title></circle>`)}
-    ${shown.map((n) => svg`<text x="${xScale(n.label[0])}" y="${yScale(n.label[1])}" text-anchor="middle"
-      style="fill:#eceeff;fill-opacity:.8;stroke:rgba(7,6,26,.7);stroke-width:${3 / scale};paint-order:stroke">
-      ${(n.name || n.themes[0] || "").toUpperCase()}<title>${n.name}${n.note ? " (" + n.note + ")" : ""} · ${n.themes.join(" · ")}${n.commanders.length ? " · " + n.commanders.join(" · ") : ""}</title></text>`)}
+    ${shown.map((n, i) => svg`<text class="nebula-label${places[i].crowded ? " crowded" : ""}" data-nebula="${n.n}"
+      x="${xScale(n.label[0])}" y="${yScale(n.label[1]) + places[i].dy / Math.max(scale, 1e-6)}" text-anchor="middle"
+      style="fill:${picked && picked.n === n.n ? "#fff6c8" : "#eceeff"};fill-opacity:${picked && picked.n === n.n ? 1 : fade};stroke:rgba(7,6,26,.7);stroke-width:${3 / scale};paint-order:stroke">
+      ${labelText(n)}<title>${n.name}${n.note ? " (" + n.note + ")" : ""} · ${n.themes.join(" · ")}${n.commanders.length ? " · " + n.commanders.join(" · ") : ""}</title></text>`)}
   </g>`;
+};
+
+// A small picker to jump between nebulas (also the keyboard and screen-reader route to them).
+export const NebulaPicker = ({ nebulas, picked, pick }) => {
+  const list = (nebulas && nebulas.nebulas) || [];
+  if (!list.length) return "";
+  const choose = (e) => {
+    const n = list.find((x) => String(x.n) === e.target.value);
+    if (n) pick(n);
+  };
+  return html`<label class="nebula-picker ${css`
+      position: absolute; right: 12px; top: 52px; z-index: 1; font-size: 12px; color: #d9dcf5;
+      select { max-width: 190px; background: rgba(12, 10, 36, .85); color: #eceeff; border: 1px solid rgba(160, 150, 255, .45);
+        border-radius: 6px; padding: 4px 6px; font-size: 12px; }
+    `}"><span class="sr-only" style="position:absolute;left:-9999px">Jump to a nebula</span>
+    <select @change=${choose} .value=${picked ? String(picked.n) : ""}>
+      <option value="">Jump to a nebula…</option>
+      ${list.map((n) => html`<option value="${n.n}">${n.name || n.themes[0]}</option>`)}
+    </select></label>`;
+};
+
+// The loaded decks in a nebula, nearest its label first (for the info card). Only the nearest `look` decks are tested.
+export const decksInNebula = (nebulas, nodes, nebula, limit = 6, look = 40) => {
+  if (!nebulas || !nebula || !nodes) return [];
+  const [lx, ly] = nebula.label;
+  const glow = { nebulas: nebulas.nebulas, glow: nebulas.glow };
+  return nodes
+    .map((d) => [Math.hypot(d.x - lx, d.y - ly), d])
+    .sort((a, b) => a[0] - b[0])
+    .slice(0, look)
+    .map(([, d]) => d)
+    .filter((d) => { const hit = nebulaAt(glow, d.x, d.y); return hit && hit.n === nebula.n; })
+    .slice(0, limit);
 };
 
 // Which nebula a point is in: the majority among the nearest glow points (no membership list is ever sent).

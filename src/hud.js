@@ -1,7 +1,7 @@
 import { html, css } from "./packages.js";
 import { Pie } from "./pie.js";
 
-export const Hud = ({ width, height, bySlug, focused, loading, error, zoomLevel, nebula }) => {
+export const Hud = ({ width, height, bySlug, focused, loading, error, zoomLevel, nebula, nebulaPicked = false, nebulaDecks = null }) => {
   const deck = bySlug[focused];
   if (!deck) return "";
   return html`
@@ -48,7 +48,9 @@ export const Hud = ({ width, height, bySlug, focused, loading, error, zoomLevel,
     >
       ${Pie(deck.cluster) || html`<img src="${deck.mana_chart_thumbnail}" alt="" />`}
       <a class="name" target="_blank" href="${deck.url}">${deck.name}</a>
-      <span class="hint">${nebula ? html`This deck is in <strong title="${nebula.note || nebula.themes.join(' · ')}">${nebula.name}</strong>${nebula.commanders && nebula.commanders.length ? ' · ' + nebula.commanders[0].split(',')[0] : ''}` : 'Click a nearby deck to fly to it'}</span>
+      ${nebulaPicked && nebula ? html`<span class="hint">Nebula <strong>${nebula.name}</strong>${nebula.themes && nebula.themes.length ? ' · ' + nebula.themes.slice(0, 2).join(' · ') : ''}${nebula.commanders && nebula.commanders.length ? ' · ' + nebula.commanders[0].split(',')[0] : ''}</span>
+      ${nebulaDecks && nebulaDecks.length ? html`<span class="hint nebula-decks">${nebulaDecks.map((d, i) => html`${i ? ' · ' : ''}<a href="#${d.slug}" style="color:#cfd3ff">${d.name}</a>`)}</span>` : ''}`
+      : html`<span class="hint">${nebula ? html`This deck is in <strong title="${nebula.note || nebula.themes.join(' · ')}">${nebula.name}</strong>${nebula.commanders && nebula.commanders.length ? ' · ' + nebula.commanders[0].split(',')[0] : ''}` : 'Click a nearby deck to fly to it'}</span>`}
     </div>
   `;
 };

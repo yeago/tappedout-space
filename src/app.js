@@ -9,7 +9,9 @@ import {
   css,
   useState,
 } from "./packages.js";
-import { nebulaAt, nebulasHidden, setNebulasHidden, NebulaToggle } from "./nebulas.js";
+import { nebulaAt, nebulasHidden, setNebulasHidden, NebulaToggle, NebulaPicker, decksInNebula } from "./nebulas.js";
+import { home } from "./camera.js";
+import { defaultSlug } from "./fetch-deck.js";
 import { useViewport } from "./use-viewport.js";
 import { Svg } from "./svg.js";
 import { Hud } from "./hud.js";
@@ -20,6 +22,12 @@ import { useZoomLevels } from "./use-zoom-levels.js";
 import { ZoomControls } from "./zoom-controls.js";
 import { Legend } from "./legend.js";
 import { Status } from "./status.js";
+
+const recentreStyle = css`
+  position: fixed; right: 12px; bottom: 260px; z-index: 1; padding: 6px 10px; border-radius: 14px; cursor: pointer;
+  background: rgba(12, 10, 36, .8); color: #eceeff; border: 1px solid rgba(160, 150, 255, .45); font-size: 12px;
+  &:hover, &:focus { background: rgba(40, 34, 96, .9); }
+`;
 
 const styles = css`
   position: relative;
@@ -54,6 +62,16 @@ export const App = virtual(() => {
       ? nebulaAt(json.nebulas, focusedDeck.raw_x ?? focusedDeck.x, focusedDeck.raw_y ?? focusedDeck.y) : null),
     [json, focusedDeck, hiddenNebulas]
   );
+  // A nebula picked by its name, its glow or the picker: the map flies there and the card lists its decks.
+  const [picked, setPicked] = useState(null);
+  const pickNebula = useCallback((nebula) => setPicked(nebula ? { nebula, at: Date.now() } : null), []);
+  useEffect(() => { setPicked(null); }, [focused]);
+  const recentre = useCallback(() => {
+    setPicked(null);
+    home();
+    const params = window.location.hash.split("?")[1];
+    if (defaultSlug && focused !== defaultSlug) window.location.hash = defaultSlug + (params ? "?" + params : "");
+  }, [focused]);
   const toggleNebulas = useCallback(() => {
     setHiddenNebulas((h) => { setNebulasHidden(!h); return !h; });
   }, []);
@@ -93,9 +111,13 @@ export const App = virtual(() => {
         loading: state.loading,
         error: state.error,
         zoomLevel,
-        nebula: focusedNebula
+        nebula: (picked && picked.nebula) || focusedNebula,
+        nebulaPicked: Boolean(picked),
+        nebulaDecks: picked ? decksInNebula(json && json.nebulas, json && json.nodes, picked.nebula) : null
       })}
       ${ZoomControls()}
+      <button type="button" class="recentre ${recentreStyle}" @click=${recentre} title="Back to my deck (0)">◎ My deck</button>
+      ${json && json.nebulas && !hiddenNebulas ? NebulaPicker({ nebulas: json.nebulas, picked: picked && picked.nebula, pick: pickNebula }) : ""}
       ${json && json.nebulas && (json.nebulas.nebulas || []).length ? NebulaToggle({ hidden: hiddenNebulas, toggle: toggleNebulas }) : ""}
       ${Legend({ zoomLevel, insetLeft, insetBottom: window.innerHeight - height })}
       ${Status({
@@ -115,7 +137,9 @@ export const App = virtual(() => {
             unfocus,
             bySlug,
             zoomLevel,
-            nebulasHidden: hiddenNebulas
+            nebulasHidden: hiddenNebulas,
+            picked,
+            pickNebula
           })
         : ""}
     </div>
