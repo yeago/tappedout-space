@@ -30,6 +30,7 @@ export const getZoomLevel = queryParams => {
 // when a new gesture starts (a pause between events), and at most every STEP_MS during
 // a long one, so a single swipe doesn't run straight to the min or max zoom.
 const GESTURE_GAP_MS = 200;
+export const DOUBLE_TAP_MS = 300, DOUBLE_TAP_PX = 25, TWO_FINGER_TAP_MS = 250;
 const STEP_MS = 400;
 let lastWheelAt = 0;
 let lastStepAt = 0;
@@ -60,9 +61,45 @@ export const useZoomLevels = () => {
       const delta = Math.sign(e.deltaY);  // -1 or 1; 0 for a sideways scroll
       if (delta && shouldStep(Date.now())) handleDelta(delta);
     };
+    // Double-click (desktop) or double-tap (touch, two taps within DOUBLE_TAP_MS and DOUBLE_TAP_PX) zooms in a level;
+    // a two-finger tap zooms out. The first tap is never delayed: it selects or flies as usual, and only the second
+    // zooms (the user: "I expect rapid double tap to zoom").
+    let lastTap = null, twoFinger = null;
+    // Only inside the map itself (its <svg>), never page text or controls: a double-click elsewhere must still select
+    // words (Tess's review).
+    const inMap = (e) => Boolean(e.target && e.target.closest && e.target.closest("svg") &&
+      !e.target.closest("button, a, input, .zoom-controls, .legend, .hud"));
+    const handleDblClick = (e) => { if (inMap(e)) { e.preventDefault(); handleDelta(1); } };
+    const handlePointerUp = (e) => {
+      if (e.pointerType !== "touch" || !inMap(e)) return;
+      const now = Date.now();
+      if (lastTap && now - lastTap.t < DOUBLE_TAP_MS && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < DOUBLE_TAP_PX) {
+        lastTap = null;
+        e.preventDefault();
+        handleDelta(1);
+      } else {
+        lastTap = { t: now, x: e.clientX, y: e.clientY };
+      }
+    };
+    const handleTouchStart = (e) => { twoFinger = e.touches.length === 2 ? Date.now() : null; };
+    const handleTouchEnd = (e) => {
+      if (twoFinger && e.touches.length === 0 && Date.now() - twoFinger < TWO_FINGER_TAP_MS) handleDelta(-1);
+      if (e.touches.length === 0) twoFinger = null;
+    };
+    const handleTouchMove = () => { twoFinger = null; };
     window.addEventListener("wheel", handleWheel);
+    window.addEventListener("dblclick", handleDblClick);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("touchstart", handleTouchStart, { passive: true });
+    window.addEventListener("touchmove", handleTouchMove, { passive: true });
+    window.addEventListener("touchend", handleTouchEnd, { passive: true });
     return () => {
       window.removeEventListener("wheel", handleWheel);
+      window.removeEventListener("dblclick", handleDblClick);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("touchstart", handleTouchStart);
+      window.removeEventListener("touchmove", handleTouchMove);
+      window.removeEventListener("touchend", handleTouchEnd);
     };
 
   }, [handleDelta]);

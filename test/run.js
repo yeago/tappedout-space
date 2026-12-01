@@ -252,6 +252,102 @@ test('zoom: the control steps down to 0 (the galaxy) and no further; ?zoom=0 is 
   assert.strictEqual(await page.$$eval('.zoom-guage-tick', (xs) => xs.length), 6);
 });
 
+// ---- nebulas ------------------------------------------------------------------------------------
+const withNebulas = () => {
+  const json = JSON.parse(withBackdrop(200));
+  const xs = json.nodes.map((d) => d.x), ys = json.nodes.map((d) => d.y);
+  const cx = xs.reduce((a, b) => a + b) / xs.length, cy = ys.reduce((a, b) => a + b) / ys.length;
+  const names = ['The Zombie Horde', 'Hydra', 'The Treasure Coast', 'The Elfwood', 'Draco', 'The Wheel', 'The Great Wall'];
+  json.nebulas = {
+    decks: 5000,
+    rein: { cx, cy, r0: 0.5, cap: 2 },
+    nebulas: names.map((name, i) => ({ n: i, name, note: name === 'Hydra' ? 'Named after the Hydra constellation' : null,
+      themes: ['T' + i], commanders: ['Cmdr ' + i], share: 0.1, colours: 5, label: [cx + (i - 3) * 0.1, cy] })),
+    tiny: [{ parent: 0, name: 'Tiny Zombies', themes: ['Z'], commanders: [], share: 0.002, label: [cx, cy], radius: 0.05 }],
+    glow: json.nodes.map((d) => [d.x, d.y, 0]).concat([[cx + 40, cy, 1]]),  // one far point: the rein pulls it in
+  };
+  return JSON.stringify(json);
+};
+
+test('nebulas: one baked layer replaces the SVG stars, labels limited at galaxy scale, the card names the nebula', async (page) => {
+  const body = withNebulas();
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=0`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  await page.waitForTimeout(400);
+  const out = await page.evaluate(() => ({
+    layer: document.querySelectorAll('image.nebula-layer').length,
+    href: (document.querySelector('image.nebula-layer') || {}).getAttribute && document.querySelector('image.nebula-layer').getAttribute('href').slice(0, 22),
+    svgStars: document.querySelectorAll('g.backdrop circle').length,
+    labels: document.querySelectorAll('g.nebula-labels text').length,
+    tiny: document.querySelectorAll('g.nebula-labels .tiny-nebula').length,
+    hud: (document.querySelector('.hud .hint') || {}).textContent || '',
+  }));
+  assert.strictEqual(out.layer, 1);
+  assert.strictEqual(out.href, 'data:image/png;base64,');
+  assert.strictEqual(out.svgStars, 0); // baked into the layer
+  assert.strictEqual(out.labels, 5); // the biggest five at galaxy scale
+  assert.strictEqual(out.tiny, 0); // tiny ones only zoomed in
+  assert.ok(out.hud.includes('This deck is in The Zombie Horde'), out.hud);
+  await page.evaluate((slug) => { location.hash = slug + '?zoom=2'; }, SLUG);
+  await page.waitForTimeout(400);
+  assert.strictEqual(await page.$$eval('g.nebula-labels .tiny-nebula', (xs) => xs.length), 1);
+});
+
+test('nebulas: the toggle hides them (and brings the plain stars back), remembered across reloads', async (page) => {
+  const body = withNebulas();
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=0`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.nebula-toggle', { timeout: 15000 });
+  await page.click('.nebula-toggle');
+  await page.waitForTimeout(300);
+  const hidden = await page.evaluate(() => ({ layer: document.querySelectorAll('image.nebula-layer').length,
+    stars: document.querySelectorAll('g.backdrop circle').length, stored: localStorage.getItem('deck-space-nebulas-hidden') }));
+  assert.deepStrictEqual([hidden.layer, hidden.stored], [0, '1']);
+  assert.ok(hidden.stars > 0);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.nebula-toggle', { timeout: 15000 });
+  assert.strictEqual(await page.$eval('.nebula-toggle', (b) => b.getAttribute('aria-pressed')), 'false');
+});
+
+test('nebulas: the rein pulls far points in and leaves the core alone', async (page) => {
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  const out = await page.evaluate(async () => {
+    const m = await import('/src/nebulas.js');
+    const f = m.reiner({ cx: 0, cy: 0, r0: 1, cap: 2 });
+    return { core: f(0.5, 0.5), far: f(100, 0), mid: f(1.5, 0), off: m.reiner(null)(3, 4) };
+  });
+  assert.deepStrictEqual(out.core, [0.5, 0.5]);
+  assert.ok(out.far[0] <= 2 && out.far[0] > out.mid[0]); // never past the cap
+  assert.deepStrictEqual(out.off, [3, 4]);
+});
+
+test('zoom: a double-click outside the map does nothing (text stays selectable)', async (page) => {
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=2`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  await page.evaluate(() => { const p = document.createElement('p'); p.id = 'words'; p.textContent = 'some page text'; p.style.cssText = 'position:fixed;top:300px;left:20px;z-index:9;background:#fff'; document.body.appendChild(p); });
+  await page.dblclick('#words');
+  await page.waitForTimeout(300);
+  assert.ok((await page.evaluate(() => location.hash)).includes('zoom=2'));
+  assert.ok((await page.evaluate(() => String(window.getSelection()))).length > 0);  // the word got selected
+});
+
+test('zoom: double-click zooms in a level; a single click still flies at once', async (page) => {
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=2`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  await page.mouse.dblclick(500, 300);
+  await page.waitForTimeout(300);
+  assert.ok((await page.evaluate(() => location.hash)).includes('zoom=3'));
+  const other = await page.$$eval('.deck', (ds) => ds.map((d) => d.dataset.slug).find((s) => s && !location.hash.includes(s)));
+  await page.$eval('.deck[data-slug="' + other + '"]', (d) => d.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+  await page.waitForTimeout(150);
+  assert.ok((await page.evaluate(() => location.hash)).startsWith('#' + other));  // no double-tap wait
+});
+
 // ---- runner ----------------------------------------------------------------------------------
 (async () => {
   await new Promise((resolve) => server.listen(0, resolve));

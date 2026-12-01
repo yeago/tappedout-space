@@ -7,7 +7,9 @@ import {
   useEffect,
   useMemo,
   css,
+  useState,
 } from "./packages.js";
+import { nebulaAt, nebulasHidden, setNebulasHidden, NebulaToggle } from "./nebulas.js";
 import { useViewport } from "./use-viewport.js";
 import { Svg } from "./svg.js";
 import { Hud } from "./hud.js";
@@ -29,6 +31,7 @@ const styles = css`
 `;
 
 const EMPTY_ARRAY = [];
+const bySlugForNebula = (json, slug) => (json && slug ? (json.nodes || []).find((d) => d.slug === slug) : null);
 
 export const App = virtual(() => {
   const state = useSpace();
@@ -40,6 +43,17 @@ export const App = virtual(() => {
     slug
   );
   const zoomLevel = useZoomLevels();
+  const [hiddenNebulas, setHiddenNebulas] = useState(nebulasHidden());
+  // which nebula the focused deck is in, on the model's raw coordinates (as the deck page's card); memoised
+  const focusedDeck = bySlugForNebula(json, focused);
+  const focusedNebula = useMemo(
+    () => (json && json.nebulas && focusedDeck && !hiddenNebulas
+      ? nebulaAt(json.nebulas, focusedDeck.raw_x ?? focusedDeck.x, focusedDeck.raw_y ?? focusedDeck.y) : null),
+    [json, focusedDeck, hiddenNebulas]
+  );
+  const toggleNebulas = useCallback(() => {
+    setHiddenNebulas((h) => { setNebulasHidden(!h); return !h; });
+  }, []);
 
   useEffect(() => {
     focus(slug);
@@ -75,9 +89,11 @@ export const App = virtual(() => {
         focused,
         loading: state.loading,
         error: state.error,
-        zoomLevel
+        zoomLevel,
+        nebula: focusedNebula
       })}
       ${ZoomControls()}
+      ${json && json.nebulas && (json.nebulas.nebulas || []).length ? NebulaToggle({ hidden: hiddenNebulas, toggle: toggleNebulas }) : ""}
       ${Legend({ zoomLevel })}
       ${Status({
         loading: state.loading,
@@ -95,7 +111,8 @@ export const App = virtual(() => {
             focus,
             unfocus,
             bySlug,
-            zoomLevel
+            zoomLevel,
+            nebulasHidden: hiddenNebulas
           })
         : ""}
     </div>
