@@ -42,6 +42,31 @@ export const MIN_ZOOM_SCALE = 0.15;
 // then slid it across late and past its mark: "the transition to the galaxy view bounces strangely" (2026-12-01).
 // The screen position is zoom x pan, so they must arrive together. overshootClamping is the guard for retargets.
 export const VIEW_SPRING = { stiffness: 150, mass: 3, damping: 2 * Math.sqrt(150 * 3), overshootClamping: true };
+
+// One view transition (pan translate T and zoom k together), as a function of one progress p from 0 to 1. On screen a
+// map point u is at C + k * (T + panK * u - C) (the zoom scales around the svg's centre C). With separate springs, or
+// with log(k) and the centre simply interpolated, the old centre's screen position goes k(p) * p * (...): out and back
+// again on a big zoom-out (the user, 2026-12-01: "the zoom out to galaxy still bounces"). Here k moves evenly in ratio
+// (log-linear) and the centre is chosen so the old centre slides to its final screen spot in a straight line, at an
+// even pace: nothing ever turns back.
+const viewAtOut = (from, to, p, cx, cy, panK) => {
+  const t = Math.min(Math.max(p, 0), 1);
+  const k0 = from.k, k1 = to.k;
+  const k = k0 > 0 && k1 > 0 ? k0 * Math.pow(k1 / k0, t) : k0 + (k1 - k0) * t;
+  const centre = (T, c) => (c - T) / panK; // the map point at the screen centre
+  const along = (T0, T1, c) => {
+    const u0 = centre(T0, c), u1 = centre(T1, c);
+    const u = u0 - t * (k > 0 ? k1 / k : 1) * (u0 - u1);
+    return c - panK * u;
+  };
+  return { x: along(from.x, to.x, cx), y: along(from.y, to.y, cy), k };
+};
+
+// Zooming out anchors the old centre; zooming in is the same path run backwards, anchored on the NEW centre (Tess's
+// review: anchoring the old centre on a zoom-in made t * k1/k(t) pass 1 mid-flight, so the clicked deck overshot the
+// centre and came back). Both ends are exact either way.
+export const viewAt = (from, to, p, cx, cy, panK) =>
+  to.k > from.k ? viewAtOut(to, from, 1 - p, cx, cy, panK) : viewAtOut(from, to, p, cx, cy, panK);
 export const GALAXY_MARGIN = 0.92; // zoom 0 shows the whole map, a little inside the edges
 export const zoomScaleFor = ({ zoomLevel, xValues, yValues, xScale, yScale, width, height, k, margin = 1.2 }) => {
   if (zoomLevel < 1 && k > 0) return GALAXY_MARGIN / k; // the galaxy: the whole format in view

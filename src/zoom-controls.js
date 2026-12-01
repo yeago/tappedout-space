@@ -53,7 +53,8 @@ const ZoomButton = ({ direction, className }) => {
 };
 
 const ZoomLevelsGuage = ({ height, zoom }) => {
-  const cursorSpring = useSpring2({ fromValue: zoom, toValue: zoom, stiffness: 200 });
+  // critically damped (it bounced: the default damping 14 with stiffness 200 is a damping ratio of ~0.5)
+  const cursorSpring = useSpring2({ fromValue: zoom, toValue: zoom, stiffness: 200, mass: 1, damping: 2 * Math.sqrt(200), overshootClamping: true });
   const springs = useMemo(() => [cursorSpring], [cursorSpring]);
   const [zoomSpring] = useSprings(springs);
   const ticks = MAX - MIN + 1;

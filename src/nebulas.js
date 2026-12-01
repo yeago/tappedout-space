@@ -1,5 +1,5 @@
 import { html, svg, css } from "./packages.js";
-import { GALAXY, identityOf } from "./backdrop.js";
+import { GALAXY, identityOf, starOpacity } from "./backdrop.js";
 
 // Deck Space nebulas (tappedout's weekly build_nebulas; the API's "nebulas" field when the site turns them on):
 // named clouds of decks that do the same thing, drawn as one layer of the same map.
@@ -108,10 +108,17 @@ const hexToRgb = (hex) => {
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
 };
 
-// The baked layer: { url, x0, y0, x1, y1 } in map coordinates, or null (no nebulas, or no canvas).
+// The baked layer: { url, x0, y0, x1, y1, stars_only } in map coordinates, or null (nothing to bake, or no canvas).
+// Without nebulas a big backdrop (BAKE_STARS_FROM stars or more) is baked too: thousands of SVG circles are slow on
+// phones, and soft additive stars let dense regions glow while thin UMAP filaments stop reading as hard streaks (the
+// user, 2026-12-01: "has strange streaks in it").
+export const BAKE_STARS_FROM = 1000;
 export const bakeLayer = ({ nebulas, stars, width = 1600 }) => {
-  if (!nebulas || !(nebulas.glow || []).length || typeof document === "undefined") return null;
-  const pts = [...nebulas.glow.map(([x, y]) => [x, y]), ...(stars || []).map((s) => [s.x, s.y])];
+  if (typeof document === "undefined") return null;
+  const glowPts = (nebulas && nebulas.glow) || [];
+  const starsOnly = !glowPts.length;
+  if (starsOnly && (stars || []).length < BAKE_STARS_FROM) return null;
+  const pts = [...glowPts.map(([x, y]) => [x, y]), ...(stars || []).map((s) => [s.x, s.y])];
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   const pad = 0.06 * Math.max(x1 - x0, y1 - y0);
@@ -125,26 +132,29 @@ export const bakeLayer = ({ nebulas, stars, width = 1600 }) => {
   const blob = Math.max(24, W * 0.045);
   g.globalCompositeOperation = "lighter";
   g.globalAlpha = 0.05;
-  for (const [x, y, n] of nebulas.glow) {
+  for (const [x, y, n] of glowPts) {
     g.drawImage(sprite(hue(n), 64, false), px(x) - blob / 2, py(y) - blob / 2, blob, blob);
   }
-  g.globalCompositeOperation = "source-over";
-  g.globalAlpha = 1;
-  const star = Math.max(5, W * 0.004);
+  // Soft stars, added together: smaller and fainter the more there are, so dense regions glow and thin chains stay faint.
+  const many = (stars || []).length >= BAKE_STARS_FROM;
+  g.globalCompositeOperation = many ? "lighter" : "source-over";
+  g.globalAlpha = many ? 0.55 : 1;
+  const star = many ? Math.max(4, W * 0.003) : Math.max(5, W * 0.004);
   for (const s of stars || []) {
     g.drawImage(sprite(hexToRgb(GALAXY[identityOf(s.c)] || "#8a9098"), 32, true), px(s.x) - star / 2, py(s.y) - star / 2, star, star);
   }
   let url = null;
   try { url = c.toDataURL("image/png"); } catch (e) { return null; }
-  return { url, x0, y0, x1, y1 };
+  return { url, x0, y0, x1, y1, stars_only: starsOnly };
 };
 
 export const NebulaLayer = ({ layer, xScale, yScale, zoomLevel, hidden }) => {
-  if (!layer || hidden) return "";
+  if (!layer || (hidden && !layer.stars_only)) return "";  // the nebula toggle hides clouds, never a stars-only layer
+  const opacity = layer.stars_only ? starOpacity(zoomLevel) : cloudOpacity(zoomLevel);
   const x = xScale(layer.x0), y = yScale(layer.y1);
   return svg`<image class="nebula-layer" href="${layer.url}" x="${x}" y="${y}" width="${xScale(layer.x1) - x}"
     height="${yScale(layer.y0) - y}" preserveAspectRatio="none" aria-hidden="true"
-    style="pointer-events:none;opacity:${cloudOpacity(zoomLevel)};transition:opacity .6s ease"/>`;
+    style="pointer-events:none;opacity:${opacity};transition:opacity .6s ease"/>`;
 };
 
 // Star-chart labels: small, soft, uppercase-tracked, with a faint halo; the biggest nebulas at galaxy scale, more as
