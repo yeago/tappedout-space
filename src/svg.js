@@ -18,6 +18,7 @@ import { useComposeActiveState } from "./use-compose-active-state.js";
 import { Gradients } from "./gradients.js";
 import { MANA, BLACK_EDGE } from "./palette.js";
 import { Backdrop } from "./backdrop.js";
+import { bakeLayer, NebulaLayer, NebulaLabels } from "./nebulas.js";
 import { panFor, zoomScaleFor, deckRadiusFor } from "./pan.js";
 
 const useZoomSpring = (ik) => {
@@ -59,7 +60,7 @@ const spaceLimits = (limits, xValues, yValues) => {
   };
 };
 
-export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus, unfocus, zoomLevel }) => {
+export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus, unfocus, zoomLevel, nebulasHidden = false }) => {
   const viewBox = `0 0 ${width} ${height}`;
   const decks = data.nodes;
   const {
@@ -70,7 +71,10 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
   const { xValues, yValues, xScale, yScale } = useMemo(() => {
     const xValues = decks.map(({ x }) => x);
     const yValues = decks.map(({ y }) => y);
-    const { min, max } = spaceLimits(data.limit_coordinates, xValues, yValues);
+    // With nebulas the reined galaxy is fitted from everything drawn (decks, stars, glow points).
+    const extraX = (data.backdrop || []).map((s) => s.x).concat(((data.nebulas || {}).glow || []).map((g) => g[0]));
+    const extraY = (data.backdrop || []).map((s) => s.y).concat(((data.nebulas || {}).glow || []).map((g) => g[1]));
+    const { min, max } = spaceLimits(data.limit_coordinates, xValues.concat(extraX), yValues.concat(extraY));
     const xScale = scaleLinear()
       .domain([min.x, max.x])
       //.domain([0, 13.524832725524902])
@@ -145,6 +149,8 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
     updateZoomSpring(nextZoom);
   }, [nextZoom]);
 
+  // The clouds and the galaxy's stars, baked once per reply into an image in map coordinates (see nebulas.js).
+  const layer = useMemo(() => bakeLayer({ nebulas: data.nebulas, stars: data.backdrop }), [data.nebulas, data.backdrop]);
   const panK = nextPan[2];
   const [translateX, translateY] = syncedValues;
   const transform = `translate(${translateX}, ${translateY}) scale(${panK})`;
@@ -259,7 +265,9 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
       <defs>${Gradients(decks)}<radialGradient id="focus_halo"><stop offset="0" stop-color="#a096ff" stop-opacity=".55"/><stop offset="1" stop-color="#a096ff" stop-opacity="0"/></radialGradient></defs>
       <g id="view-scale" transform="${transformScale}" transform-origin="center" class="view">
       <g id="view" transform="${transform}" class="view">
-        ${Backdrop({ stars: data.backdrop, xScale, yScale, onScreen: nextPan[2] * nextZoom, zoomLevel })}
+        ${NebulaLayer({ layer, xScale, yScale, zoomLevel, hidden: nebulasHidden })}
+        ${layer && !nebulasHidden ? "" : Backdrop({ stars: data.backdrop, xScale, yScale, onScreen: nextPan[2] * nextZoom, zoomLevel })}
+        ${NebulaLabels({ nebulas: data.nebulas, xScale, yScale, zoomLevel, scale: panK * k, hidden: nebulasHidden })}
         ${repeat(
           reorderedDecks,
           deck => deck.slug,

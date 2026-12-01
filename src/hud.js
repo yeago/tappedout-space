@@ -1,7 +1,7 @@
 import { html, css } from "./packages.js";
 import { Pie } from "./pie.js";
 
-export const Hud = ({ width, height, bySlug, focused, loading, error, zoomLevel }) => {
+export const Hud = ({ width, height, bySlug, focused, loading, error, zoomLevel, nebula }) => {
   const deck = bySlug[focused];
   if (!deck) return "";
   return html`
@@ -48,7 +48,7 @@ export const Hud = ({ width, height, bySlug, focused, loading, error, zoomLevel 
     >
       ${Pie(deck.cluster) || html`<img src="${deck.mana_chart_thumbnail}" alt="" />`}
       <a class="name" target="_blank" href="${deck.url}">${deck.name}</a>
-      <span class="hint">Click a nearby deck to fly to it</span>
+      <span class="hint">${nebula ? html`This deck is in <strong title="${nebula.note || nebula.themes.join(' · ')}">${nebula.name}</strong>${nebula.commanders && nebula.commanders.length ? ' · ' + nebula.commanders[0].split(',')[0] : ''}` : 'Click a nearby deck to fly to it'}</span>
     </div>
   `;
 };

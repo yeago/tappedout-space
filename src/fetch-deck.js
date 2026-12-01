@@ -1,3 +1,4 @@
+import { reinReply } from "./nebulas.js";
 export const defaultSlug = window.django.deckSlug;
 
 export const fetchDeck = async (slug = defaultSlug) => {
@@ -26,5 +27,5 @@ export const fetchDeck = async (slug = defaultSlug) => {
       return bySlug;
     }, {}))
   };
-  return deduped;
+  return reinReply(deduped);
 };
