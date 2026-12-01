@@ -118,6 +118,31 @@ test('view transition: a 7x zoom-out with a big pan never turns back, and ends e
   assert.ok(Math.abs(out.end.x - 120) < 1e-6 && Math.abs(out.end.y - 40) < 1e-6 && Math.abs(out.end.k - 1 / 7) < 1e-12);
 });
 
+test('view transition: a 7x zoom-in onto a far deck brings it straight to the centre, without overshooting', async (page) => {
+  if (page.url() === 'about:blank') await page.goto(`http://localhost:${server.address().port}/blank`);
+  const out = await page.evaluate(async () => {
+    const { viewAt } = await import('/src/pan.js');
+    const C = [550, 320], panK = 640;
+    const from = { x: 120, y: 40, k: 1 / 7 }, to = { x: -2000, y: -1500, k: 1 };
+    const u1 = [(C[0] - to.x) / panK, (C[1] - to.y) / panK];  // the deck that ends at the centre
+    const steps = Array.from({ length: 41 }, (_, i) => i / 40).map((p) => {
+      const v = viewAt(from, to, p, C[0], C[1], panK);
+      return [C[0] + v.k * (v.x + panK * u1[0] - C[0]), C[1] + v.k * (v.y + panK * u1[1] - C[1]), v.k];
+    });
+    return { steps, end: viewAt(from, to, 1, C[0], C[1], panK), start: viewAt(from, to, 0, C[0], C[1], panK), C };
+  });
+  const d = out.steps.map(([x, y]) => Math.hypot(x - out.C[0], y - out.C[1]));
+  for (let i = 1; i < d.length; i++) assert.ok(d[i] <= d[i - 1] + 1e-6, `moved away from the centre at step ${i}`);
+  // never past the centre: the direction to the centre never flips
+  const dir = (s) => [out.C[0] - s[0], out.C[1] - s[1]];
+  const first = dir(out.steps[0]);
+  for (const s of out.steps.slice(0, -1)) { const v = dir(s); assert.ok(v[0] * first[0] + v[1] * first[1] >= -1e-6, 'overshot the centre'); }
+  const ks = out.steps.map((s) => s[2]);
+  for (let i = 1; i < ks.length; i++) assert.ok(ks[i] >= ks[i - 1] - 1e-12, 'zoom goes one way');
+  assert.ok(Math.abs(out.start.x - 120) < 1e-6 && Math.abs(out.start.y - 40) < 1e-6 && Math.abs(out.start.k - 1 / 7) < 1e-12);
+  assert.ok(Math.abs(out.end.x + 2000) < 1e-6 && Math.abs(out.end.y + 1500) < 1e-6 && Math.abs(out.end.k - 1) < 1e-12);
+});
+
 test('zoom gauge: its cursor spring is critically damped (it bounced)', async () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'zoom-controls.js'), 'utf8');
   assert.ok(src.includes('stiffness: 200, mass: 1, damping: 2 * Math.sqrt(200), overshootClamping: true'));
