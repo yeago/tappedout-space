@@ -97,7 +97,7 @@ export const App = virtual(() => {
       })}
       ${ZoomControls()}
       ${json && json.nebulas && (json.nebulas.nebulas || []).length ? NebulaToggle({ hidden: hiddenNebulas, toggle: toggleNebulas }) : ""}
-      ${Legend({ zoomLevel })}
+      ${Legend({ zoomLevel, insetLeft, insetBottom: window.innerHeight - height })}
       ${Status({
         loading: state.loading,
         error: state.error,

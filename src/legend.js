@@ -5,17 +5,17 @@ import { GALAXY } from "./backdrop.js";
 // stars are visible (zoomed out). Mana letters in WUBRG order; C is colourless; gold is five-colour only.
 const NAMES = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", C: "Colourless", WUBRG: "All five" };
 
-export const Legend = ({ zoomLevel }) => {
+// insetLeft / insetBottom: the strips the page keeps for its ads (use-viewport.js: the left ad column once an ad has
+// filled, the sticky footer). The legend sits inside the map's own area, so it never covers an ad or hides under one.
+export const Legend = ({ zoomLevel, insetLeft = 0, insetBottom = 0 }) => {
   if (zoomLevel > 2) return "";
   const entries = Object.entries(GALAXY);
   return html`
     <details
+      style="left:${12 + insetLeft}px;bottom:${12 + insetBottom}px;max-width:min(360px, calc(100vw - ${90 + insetLeft}px))"
       class="legend ${css`
         position: absolute;
-        left: 12px;
-        bottom: 12px;
         z-index: 1;
-        max-width: min(360px, calc(100vw - 90px));
         padding: 6px 10px;
         border-radius: 10px;
         background: rgba(12, 14, 30, .84);
