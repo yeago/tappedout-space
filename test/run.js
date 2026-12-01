@@ -402,10 +402,10 @@ test('nebulas: one baked layer replaces the SVG stars, labels at galaxy scale, t
   assert.strictEqual(await page.$$eval('g.nebula-labels .tiny-nebula', (xs) => xs.length), 1);
 });
 
-test('nebulas: the toggle hides them (and brings the plain stars back), remembered across reloads', async (page) => {
+test('nebulas: the toggle (neighbourhood and closer only) hides them and brings the plain stars back, remembered', async (page) => {
   const body = withNebulas();
   await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
-  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=0`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=2`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.nebula-toggle', { timeout: 15000 });
   await page.click('.nebula-toggle');
   await page.waitForTimeout(300);
@@ -416,6 +416,11 @@ test('nebulas: the toggle hides them (and brings the plain stars back), remember
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.nebula-toggle', { timeout: 15000 });
   assert.strictEqual(await page.$eval('.nebula-toggle', (b) => b.getAttribute('aria-pressed')), 'false');
+  // at the galaxy stop there's no toggle, and the nebulas show even though they're hidden close in
+  await page.evaluate((slug) => { location.hash = slug + '?zoom=0'; }, SLUG);
+  await page.waitForTimeout(500);
+  assert.strictEqual(await page.$$eval('.nebula-toggle', (xs) => xs.length), 0);
+  assert.strictEqual(await page.$$eval('image.nebula-layer', (xs) => xs.length), 1);
 });
 
 test('nebulas: the rein pulls far points in and leaves the core alone', async (page) => {
@@ -632,6 +637,17 @@ test('labels: an outlying small nebula outranks a crowded central one of similar
     return labelOrder([n(0, 'Bigger share, faint', 0.3, 0), n(1, 'Bright', 0.1, 0.1), n(2, 'Dim', 0.05, 0.05)], glow).map((x) => x.name);
   });
   assert.strictEqual(byGlow[0], 'Bright');  // glow strength, not deck share, is the size weight
+});
+
+test('locator: a "you are here" pin over your deck at the galaxy and regional stops; clicking it returns to the neighbourhood', async (page) => {
+  await openNebulas(page, 0);
+  assert.strictEqual(await page.$$eval('g.locator', (xs) => xs.length), 1);
+  const size = await page.$eval('g.locator path', (p) => p.getBoundingClientRect().height);
+  assert.ok(size > 10 && size < 40, `pin ${size}px on screen`);
+  await page.click('g.locator path', { force: true });  // the ring keeps pulsing, so it's never 'stable'
+  await page.waitForTimeout(700);
+  assert.ok((await page.evaluate(() => location.hash)).includes('zoom=2'));
+  assert.strictEqual(await page.$$eval('g.locator', (xs) => xs.length), 0);  // in the neighbourhood the dots are back, no pin
 });
 
 test('badge: names the galaxy, and the nebula once one is picked; slugs match Django slugify', async (page) => {

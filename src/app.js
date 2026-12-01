@@ -68,7 +68,10 @@ export const App = virtual(() => {
     slug
   );
   const zoomLevel = useZoomLevels();
-  const [hiddenNebulas, setHiddenNebulas] = useState(nebulasHidden());
+  const [hiddenChoice, setHiddenNebulas] = useState(nebulasHidden());
+  // The toggle only matters close in, over the dots (the user: at galaxy view it "doesn't really do anything but turn it
+  // all into ugly dots"): at the galaxy and regional stops the nebulas always show and the toggle is gone.
+  const hiddenNebulas = hiddenChoice && zoomLevel >= 2;
   // which nebula the focused deck is in, on the model's raw coordinates (as the deck page's card); memoised
   const focusedDeck = bySlugForNebula(json, focused);
   const focusedNebula = useMemo(
@@ -143,7 +146,7 @@ export const App = virtual(() => {
         nebula: (picked && picked.nebula) || (zoomLevel >= 2 ? focusedNebula : null) })}
       <button type="button" class="recentre ${recentreStyle}" @click=${recentre} title="Back to my deck (0)">◎ My deck</button>
       ${json && json.nebulas && !hiddenNebulas ? NebulaPicker({ nebulas: json.nebulas, picked: picked && picked.nebula, pick: pickNebula }) : ""}
-      ${json && json.nebulas && (json.nebulas.nebulas || []).length ? NebulaToggle({ hidden: hiddenNebulas, toggle: toggleNebulas }) : ""}
+      ${zoomLevel >= 2 && json && json.nebulas && (json.nebulas.nebulas || []).length ? NebulaToggle({ hidden: hiddenNebulas, toggle: toggleNebulas }) : ""}
       ${Legend({ zoomLevel, insetLeft, insetBottom: window.innerHeight - height })}
       ${Status({
         loading: state.loading,

@@ -41,6 +41,23 @@ const useViewTransition = (target, cx, cy, panK) => {
 };
 
 
+// "You are here" (the user: "on the galaxy view if there is a subject deck it should still have a locator icon"): at the
+// galaxy and regional stops, where the neighbours' dots are gone, a pin over your deck with a pulsing ring, a constant
+// size on screen (`px` is one screen pixel in map units), drawn above the stars, glow and names. Click: back to your
+// neighbourhood.
+const Locator = ({ x, y, px }) => svg`
+  <g class="locator" style="cursor:pointer">
+    <title>You are here: back to your neighbourhood</title>
+    <circle cx="${x}" cy="${y}" r="${14 * px}" fill="none" stroke="#fff6c8" stroke-width="${2 * px}">
+      <animate attributeName="r" values="${10 * px};${22 * px};${10 * px}" dur="2.4s" repeatCount="indefinite"/>
+      <animate attributeName="stroke-opacity" values=".9;.15;.9" dur="2.4s" repeatCount="indefinite"/>
+    </circle>
+    <path d="M ${x} ${y - 4 * px} l ${-7 * px} ${-14 * px} a ${8 * px} ${8 * px} 0 1 1 ${14 * px} 0 z"
+      fill="#fff6c8" stroke="rgba(7,6,26,.8)" stroke-width="${1.5 * px}"/>
+    <circle cx="${x}" cy="${y - 20 * px}" r="${3 * px}" fill="rgba(7,6,26,.85)"/>
+    <circle cx="${x}" cy="${y}" r="${24 * px}" fill="transparent"/>
+  </g>`;
+
 // The API leaves out limit_coordinates when the recommender couldn't send them (slow, or
 // resting after a timeout); fall back to the bounds of the decks we did get.
 const spaceLimits = (limits, xValues, yValues) => {
@@ -118,6 +135,14 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
       e.preventDefault();
       if (justDragged()) return;  // the end of a drag or pinch, not a click
       const slug = e.target.dataset.slug;
+      // The "you are here" locator: back to your neighbourhood.
+      if (e.target.closest && e.target.closest('.locator')) {
+        const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
+        params.set('zoom', '2');
+        params.delete('nebula');
+        window.location.hash = (focused || '') + '?' + params;
+        return;
+      }
       const n = e.target.dataset && e.target.dataset.nebula;
       if (n !== undefined && data.nebulas) {
         return pickNebula((data.nebulas.nebulas || []).find((x) => String(x.n) === n) || null);
@@ -134,7 +159,7 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
       if (slug) window.location.hash = slug + (rest ? '?' + rest : '');
       //if (slug) focus(slug);
     },
-    [focus, unfocus, data, nebulasHidden, zoomLevel, pickNebula]
+    [focus, unfocus, focused, data, nebulasHidden, zoomLevel, pickNebula]
   );
   const toMap = useMemo(() => ({ current: null }), []);
   const nextPan = panFor({ focusedDeck: focused && bySlug[focused], zoomLevel, xValues, yValues, xScale, yScale, width, height });
@@ -323,6 +348,8 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
             });
           }
         )}
+        ${planet && focused && bySlug[focused] ? Locator({ x: xScale(bySlug[focused].x), y: yScale(bySlug[focused].y),
+          px: 1 / Math.max(panK * view.k * cam.s, 1e-6) }) : ""}
       </g>
       </g>
       </g>
