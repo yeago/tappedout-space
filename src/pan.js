@@ -16,7 +16,7 @@ export const panFor = ({ focusedDeck, zoomLevel, xValues, yValues, xScale, yScal
   // centre on the whole neighbourhood (the deck included); from there in, on the deck. (Blending
   // the two landed in the empty gap when a deck sits far from its cluster.)
   const mid = (values, fallback) => values.length ? (Math.min(...values) + Math.max(...values)) / 2 : fallback;
-  const t = zoomLevel <= 1 ? 0 : 1;
+  const t = zoomLevel <= 2 ? 0 : 1;  // levels 1 and 2 (between the galaxy and the neighbourhood, and the neighbourhood)
   const centerX = galaxy ? width / 2 : xScale(mid(xValues, focusedDeck.x) * (1 - t) + focusedDeck.x * t);
   const centerY = galaxy ? height / 2 : yScale(mid(yValues, focusedDeck.y) * (1 - t) + focusedDeck.y * t);
 
@@ -78,8 +78,16 @@ export const zoomScaleFor = ({ zoomLevel, xValues, yValues, xScale, yScale, widt
     const fit = Math.min(width / Math.max(spanX * margin, 1e-9), height / Math.max(spanY * margin, 1e-9)) / k;
     if (fit < zMin) zMin = fit;
   }
-  const level = Math.min(Math.max(zoomLevel, 1), 5);
-  return zMin * Math.pow(1 / zMin, (level - 1) / 4);
+  // The ladder (2026-12-01, the user: "can the 2nd zoom be less extreme because then we don't reveal smaller nebulas"):
+  // 0 the galaxy, 1 halfway (in ratio) between the galaxy and the neighbourhood, 2 the neighbourhood, then even steps
+  // in to 5. Zoom 1 used to be the neighbourhood, so one click out from it jumped straight to the whole galaxy and the
+  // mid-sized and small nebulas never had a level of their own.
+  if (zoomLevel < 2) {
+    const galaxy = k > 0 ? GALAXY_MARGIN / k : zMin;
+    return galaxy < zMin ? Math.sqrt(galaxy * zMin) : zMin;
+  }
+  const level = Math.min(zoomLevel, 5);
+  return zMin * Math.pow(1 / zMin, (level - 2) / 3);
 };
 
 // A deck's radius in map units: 0.1 normally; larger only when the view is zoomed out so far that a deck

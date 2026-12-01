@@ -76,8 +76,8 @@ export const reinReply = (json) => {
 export const hue = (i) => `hsl(${(i * 137.508) % 360}, 85%, 60%)`;
 
 // Opacity by zoom level (0 = the galaxy … 5 = closest).
-export const CLOUD_OPACITY = { 0: 1, 1: 0.85, 2: 0.55, 3: 0.3, 4: 0.12, 5: 0 };
-export const LABELS_SHOWN = { 0: 24, 1: 24, 2: 24, 3: 24, 4: 12, 5: 8 };  // collisions thin them (placeLabels)
+export const CLOUD_OPACITY = { 0: 1, 1: 0.9, 2: 0.6, 3: 0.3, 4: 0.12, 5: 0 };
+export const LABELS_SHOWN = { 0: 24, 1: 40, 2: 40, 3: 24, 4: 12, 5: 8 };  // collisions thin them (placeLabels)
 export const TINY_FROM_ZOOM = 2;
 export const cloudOpacity = (zoomLevel) => CLOUD_OPACITY[Math.round(zoomLevel)] ?? 0;
 

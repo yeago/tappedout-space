@@ -49,16 +49,18 @@ test('panFor: nothing focused shows the whole space', async (page) => {
   assert.deepStrictEqual(await panCase(page, { focusedDeck: null, zoomLevel: 3, xValues: [1], yValues: [1] }), [0, 0, 1]);
 });
 
-test('panFor: zoomed all the way out, centres on the whole neighbourhood, not the deck', async (page) => {
+test('panFor: zoomed out (levels 1 and 2), centres on the whole neighbourhood, not the deck', async (page) => {
   // The deck sits at the edge (0, 0) of a neighbourhood spanning x 0..8, y 0..4: centre (4, 2).
-  const [tx, ty, k] = await panCase(page, { focusedDeck: { x: 0, y: 0 }, zoomLevel: 1, xValues: [0, 8, 5], yValues: [0, 4, 1] });
-  assert.strictEqual(k, 100); // min(width, height)
-  assert.strictEqual(tx, 200 / 2 - 40 * k); // xScale(4) = 40
-  assert.strictEqual(ty, 100 / 2 - 80 * k); // yScale(2) = 80
+  for (const zoomLevel of [1, 2]) {
+    const [tx, ty, k] = await panCase(page, { focusedDeck: { x: 0, y: 0 }, zoomLevel, xValues: [0, 8, 5], yValues: [0, 4, 1] });
+    assert.strictEqual(k, 100); // min(width, height)
+    assert.strictEqual(tx, 200 / 2 - 40 * k); // xScale(4) = 40
+    assert.strictEqual(ty, 100 / 2 - 80 * k); // yScale(2) = 80
+  }
 });
 
-test('panFor: from zoom 2 in, centres on the deck itself', async (page) => {
-  for (const zoomLevel of [2, 3, 5]) {
+test('panFor: from zoom 3 in, centres on the deck itself', async (page) => {
+  for (const zoomLevel of [3, 4, 5]) {
     const [tx, ty, k] = await panCase(page, { focusedDeck: { x: 0, y: 0 }, zoomLevel, xValues: [0, 8], yValues: [0, 4] });
     assert.deepStrictEqual([tx, ty, k], [100 - 0 * k, 50 - 100 * k, 100], 'zoom ' + zoomLevel);
   }
@@ -148,29 +150,30 @@ test('zoom gauge: its cursor spring is critically damped (it bounced)', async ()
   assert.ok(src.includes('stiffness: 200, mass: 1, damping: 2 * Math.sqrt(200), overshootClamping: true'));
 });
 
-test('zoomScaleFor: a tight neighbourhood keeps the old range (0.15 at zoom 1, 1 at zoom 5)', async (page) => {
+test('zoomScaleFor: a tight neighbourhood keeps the old range (0.15 at the neighbourhood level, 2; 1 at zoom 5)', async (page) => {
   const tight = { xValues: [5, 5.01], yValues: [5, 5.01] };
   assert.strictEqual(await zoomCase(page, 'zoomScaleFor', { zoomLevel: 5, ...tight }), 1);
-  assert.ok(Math.abs(await zoomCase(page, 'zoomScaleFor', { zoomLevel: 1, ...tight }) - 0.15) < 1e-9);
+  assert.ok(Math.abs(await zoomCase(page, 'zoomScaleFor', { zoomLevel: 2, ...tight }) - 0.15) < 1e-9);
 });
 
-test('zoomScaleFor: zoom 1 fits a widely spread neighbourhood, and the levels step evenly', async (page) => {
+test('zoomScaleFor: zoom 2 fits a widely spread neighbourhood, and the levels in from it step evenly', async (page) => {
   // Span 4 units = 40 px across, 60 px tall; with the 1.2 margin it fits at min(200/48, 100/72)/100.
   const wide = { xValues: [1, 5], yValues: [1, 7] };
-  const z1 = await zoomCase(page, 'zoomScaleFor', { zoomLevel: 1, ...wide });
-  assert.ok(Math.abs(z1 - (100 / 72) / 100) < 1e-9, `zoom 1 was ${z1}`);
+  const z2 = await zoomCase(page, 'zoomScaleFor', { zoomLevel: 2, ...wide });
+  assert.ok(Math.abs(z2 - (100 / 72) / 100) < 1e-9, `zoom 2 was ${z2}`);
   const zs = [];
-  for (const zoomLevel of [1, 2, 3, 4, 5]) zs.push(await zoomCase(page, 'zoomScaleFor', { zoomLevel, ...wide }));
+  for (const zoomLevel of [2, 3, 4, 5]) zs.push(await zoomCase(page, 'zoomScaleFor', { zoomLevel, ...wide }));
   const ratios = zs.slice(1).map((z, i) => z / zs[i]);
   ratios.forEach((r) => assert.ok(Math.abs(r - ratios[0]) < 1e-9, `uneven steps ${ratios}`));
 });
 
-test('zoomScaleFor: zoom 0 (the galaxy) fits the whole map, further out than zoom 1', async (page) => {
+test('zoomScaleFor: zoom 0 is the whole map, zoom 1 halfway (in ratio) to the neighbourhood at zoom 2', async (page) => {
   const wide = { xValues: [1, 5], yValues: [1, 7] };
-  const z0 = await zoomCase(page, 'zoomScaleFor', { zoomLevel: 0, ...wide });
-  const z1 = await zoomCase(page, 'zoomScaleFor', { zoomLevel: 1, ...wide });
-  assert.ok(Math.abs(z0 - 0.92 / 100) < 1e-12, `zoom 0 was ${z0}`); // the whole map (k * z = 0.92) in view
-  assert.ok(z0 < z1);
+  const zs = [];
+  for (const zoomLevel of [0, 1, 2]) zs.push(await zoomCase(page, 'zoomScaleFor', { zoomLevel, ...wide }));
+  assert.ok(Math.abs(zs[0] - 0.92 / 100) < 1e-12, `zoom 0 was ${zs[0]}`); // the whole map (k * z = 0.92) in view
+  assert.ok(zs[0] < zs[1] && zs[1] < zs[2], `${zs}`);
+  assert.ok(Math.abs(zs[1] - Math.sqrt(zs[0] * zs[2])) < 1e-12, 'zoom 1 is the ratio midpoint');
 });
 
 test('deckRadiusFor: normal radius at usual zooms, larger only when decks would be under 5 px', async (page) => {
