@@ -160,7 +160,7 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
     <svg
       viewBox="${viewBox}"
       xmlns="http://www.w3.org/2000/svg"
-      style="display: block; width: ${width}px; height: ${height}px; margin-left: ${insetLeft}px; overflow: visible"
+      style="display: block; width: ${width}px; height: ${height}px; margin-left: ${insetLeft}px; overflow: hidden"
       class="${css`
         --circumference: ${circumference};
         --r: ${r}px;
