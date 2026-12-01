@@ -581,10 +581,39 @@ test('nebulas: a name is clickable (flies there, the card lists the nebula and i
   await page.selectOption('.nebula-picker select', '1');
   await page.waitForTimeout(900);
   assert.ok((await page.$eval('.hud', (h) => h.textContent)).includes('Hydra'));
+  assert.ok((await page.evaluate(() => location.hash)).endsWith('&nebula=hydra'), 'the pick is in the hash');
+  await page.goBack();
+  await page.waitForTimeout(700);
+  assert.ok(!(await page.evaluate(() => location.hash)).endsWith('nebula=hydra'), 'Back returns to the previous pick');
+  await page.goForward();
+  await page.waitForTimeout(700);
+  assert.ok((await page.$eval('.hud', (h) => h.textContent)).includes('Hydra'), 'Forward picks it again');
   await page.click('button.recentre');
   await page.waitForTimeout(600);
   assert.strictEqual(await camOf(page), 'translate(0 0) scale(1)');
   assert.ok((await page.$eval('.hud', (h) => h.textContent)).includes('This deck is in'));
+  assert.ok(!(await page.evaluate(() => location.hash)).includes('nebula='), 'recentre drops the pick');
+});
+
+test('nebulas: a link with &nebula= opens on that nebula', async (page) => {
+  const body = withNebulas();
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=1&nebula=the-treasure-coast`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  await page.waitForTimeout(1000);
+  assert.ok((await page.$eval('.hud', (h) => h.textContent)).includes('The Treasure Coast'));
+  assert.notStrictEqual(await camOf(page), 'translate(0 0) scale(1)');
+});
+
+test('badge: names the galaxy, and the nebula once one is picked; slugs match Django slugify', async (page) => {
+  await openNebulas(page, 0);
+  const before = await page.$eval('.galaxy-badge', (b) => b.textContent.replace(/\s+/g, ' ').trim());
+  assert.strictEqual(before, 'Commander galaxy');
+  await page.selectOption('.nebula-picker select', '1');
+  await page.waitForTimeout(700);
+  assert.ok((await page.$eval('.galaxy-badge', (b) => b.textContent)).includes('Hydra'));
+  const slug = await page.evaluate(async () => (await import('/src/nebulas.js')).nebulaSlug({ name: "The Elf's Wood \u00c9clair" }));
+  assert.strictEqual(slug, 'the-elfs-wood-eclair');
 });
 
 test('labels: no two visible nebula names overlap on screen', async (page) => {

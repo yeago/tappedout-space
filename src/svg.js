@@ -128,8 +128,10 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
         const hit = nebulaAt({ nebulas: data.nebulas.nebulas, glow: data.nebulas.glow }, mx, my);
         if (hit) return pickNebula(hit);
       }
-      const params = window.location.hash.split('?')[1];
-      if (slug) window.location.hash = slug + (params ? '?' + params : '');
+      const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
+      params.delete('nebula');  // opening a deck leaves the picked nebula
+      const rest = params.toString();
+      if (slug) window.location.hash = slug + (rest ? '?' + rest : '');
       //if (slug) focus(slug);
     },
     [focus, unfocus, data, nebulasHidden, zoomLevel, pickNebula]

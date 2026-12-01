@@ -166,6 +166,12 @@ export const NebulaLayer = ({ layer, xScale, yScale, zoomLevel, hidden }) => {
 export { LABEL_PX, labelPx, placeLabels } from "./labels.js";
 import { labelPx, placeLabels } from "./labels.js";
 
+// A nebula in the URL hash (#deck?zoom=2&nebula=the-zombie-horde): Django's slugify of its name, so the deck page's
+// "In <nebula>" link (space_card.html, `|slugify`) and the map agree ("The Elf's Wood" -> "the-elfs-wood").
+export const nebulaSlug = (n) => String((n && (n.name || n.themes[0])) || "")
+  .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/[^\w\s-]/g, "").replace(/[-\s]+/g, "-").replace(/^[-_]+|[-_]+$/g, "");
+
 const labelText = (n) => (n.name || n.themes[0] || "").toUpperCase();
 
 export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, camScale = 1, toScreen, width, height, picked, hidden }) => {
