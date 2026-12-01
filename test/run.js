@@ -96,6 +96,33 @@ test('view spring: pan and zoom share one critically damped spring (the galaxy z
   assert.ok(!/stiffness: \d+, damping: \d+, mass: \d+/.test(src), 'no per-spring constants left in svg.js');
 });
 
+test('view transition: a 7x zoom-out with a big pan never turns back, and ends exactly on target', async (page) => {
+  if (page.url() === 'about:blank') await page.goto(`http://localhost:${server.address().port}/blank`);
+  const out = await page.evaluate(async () => {
+    const { viewAt } = await import('/src/pan.js');
+    const C = [550, 320], panK = 640;
+    const from = { x: -2000, y: -1500, k: 1 }, to = { x: 120, y: 40, k: 1 / 7 };
+    // the old centre (map point under C at the start) on screen, through the transition
+    const u0 = [(C[0] - from.x) / panK, (C[1] - from.y) / panK];
+    const steps = Array.from({ length: 41 }, (_, i) => i / 40).map((p) => {
+      const v = viewAt(from, to, p, C[0], C[1], panK);
+      return [C[0] + v.k * (v.x + panK * u0[0] - C[0]), C[1] + v.k * (v.y + panK * u0[1] - C[1]), v.k];
+    });
+    return { steps, end: viewAt(from, to, 1, C[0], C[1], panK), start: viewAt(from, to, 0, C[0], C[1], panK) };
+  });
+  const d = out.steps.map(([x, y]) => Math.hypot(x - out.steps[0][0], y - out.steps[0][1]));
+  for (let i = 1; i < d.length; i++) assert.ok(d[i] >= d[i - 1] - 1e-6, `turned back at step ${i}`);
+  const ks = out.steps.map((s) => s[2]);
+  for (let i = 1; i < ks.length; i++) assert.ok(ks[i] <= ks[i - 1] + 1e-12, 'zoom goes one way');
+  assert.deepStrictEqual([out.start.x, out.start.y, out.start.k], [-2000, -1500, 1]);
+  assert.ok(Math.abs(out.end.x - 120) < 1e-6 && Math.abs(out.end.y - 40) < 1e-6 && Math.abs(out.end.k - 1 / 7) < 1e-12);
+});
+
+test('zoom gauge: its cursor spring is critically damped (it bounced)', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'zoom-controls.js'), 'utf8');
+  assert.ok(src.includes('stiffness: 200, mass: 1, damping: 2 * Math.sqrt(200), overshootClamping: true'));
+});
+
 test('zoomScaleFor: a tight neighbourhood keeps the old range (0.15 at zoom 1, 1 at zoom 5)', async (page) => {
   const tight = { xValues: [5, 5.01], yValues: [5, 5.01] };
   assert.strictEqual(await zoomCase(page, 'zoomScaleFor', { zoomLevel: 5, ...tight }), 1);
@@ -241,6 +268,24 @@ test('backdrop: drawn behind the decks, visible in the galaxy (zoom 0), hidden a
   const close = await state();
   assert.strictEqual(close.opacity, 0);
   assert.strictEqual(close.legend, 0); // no legend when the stars are gone
+});
+
+test('backdrop: a big backdrop (1000+ stars) without nebulas is one soft baked image, not thousands of circles', async (page) => {
+  const body = withBackdrop(1500);
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=0`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  await page.waitForTimeout(400);
+  const out = await page.evaluate(() => ({
+    layer: document.querySelectorAll('image.nebula-layer').length,
+    circles: document.querySelectorAll('g.backdrop circle').length,
+    opacity: Number((document.querySelector('image.nebula-layer') || { style: {} }).style.opacity),
+    toggle: document.querySelectorAll('.nebula-toggle').length,
+  }));
+  assert.strictEqual(out.layer, 1);
+  assert.strictEqual(out.circles, 0);
+  assert.ok(out.opacity > 0.8, 'the stars\' own opacity at the galaxy');
+  assert.strictEqual(out.toggle, 0, 'no nebula toggle without nebulas');
 });
 
 test('backdrop: no backdrop in the reply (older tappedout) draws nothing and breaks nothing', async (page) => {

@@ -19,31 +19,24 @@ import { Gradients } from "./gradients.js";
 import { MANA, BLACK_EDGE } from "./palette.js";
 import { Backdrop } from "./backdrop.js";
 import { bakeLayer, NebulaLayer, NebulaLabels } from "./nebulas.js";
-import { panFor, zoomScaleFor, deckRadiusFor, VIEW_SPRING } from "./pan.js";
+import { panFor, zoomScaleFor, deckRadiusFor, VIEW_SPRING, viewAt } from "./pan.js";
 
-const useZoomSpring = (ik) => {
-  const k = useSpring2({ ...VIEW_SPRING, fromValue: ik, toValue: ik });
-  const update = useCallback((_k) => {
-    k.updateConfig({ toValue: _k });
-    k.start();
-  }, [k]);
-  const springs = useMemo(() => [k], [k]);
-  const [currentKValue] = useSprings(springs);
-  return { update, k: currentKValue };
-};
-
-const usePanSpring = (ix, iy) => {
-  const x = useSpring2({ ...VIEW_SPRING, fromValue: ix, toValue: ix });
-  const y = useSpring2({ ...VIEW_SPRING, fromValue: iy, toValue: iy });
-  const update = useCallback((_x, _y, _k) => {
-    x.updateConfig({ toValue: _x });
-    y.updateConfig({ toValue: _y });
-    x.start();
-    y.start();
-  }, [x, y]);
-  const springs = useMemo(() => { return [x, y]; }, [x, y]);
-  const syncedValues = useSprings(springs);
-  return { update, syncedValues };
+// Pan and zoom as ONE transition driven by one critically damped progress spring (0 -> 1), drawn by viewAt (pan.js).
+// A new target mid-flight starts the next transition from wherever the view is now, so nothing jumps.
+const useViewTransition = (target, cx, cy, panK) => {
+  const progress = useSpring2({ ...VIEW_SPRING, fromValue: 1, toValue: 1 });
+  const ends = useMemo(() => ({ from: target, to: target }), []);
+  const springs = useMemo(() => [progress], [progress]);
+  const [p] = useSprings(springs);
+  useEffect(() => {
+    const t = ends.to;
+    if (t.x === target.x && t.y === target.y && t.k === target.k) return;
+    ends.from = viewAt(ends.from, ends.to, progress.currentValue, cx, cy, panK);
+    ends.to = target;
+    progress.updateConfig({ fromValue: 0, toValue: 1, initialVelocity: 0 });
+    progress.start();
+  }, [target.x, target.y, target.k]);
+  return viewAt(ends.from, ends.to, p, cx, cy, panK);
 };
 
 
@@ -136,25 +129,14 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
   const r = deckRadiusFor({ k: nextPan[2], zoom: nextZoom });
   const diameter = r * 2;
 
-  const { syncedValues, update: updatePanSpring } = usePanSpring(
-    ...nextPan
-  );
-  const { k, update: updateZoomSpring } = useZoomSpring(nextZoom);
-
-  useEffect(() => {
-    updatePanSpring(...nextPan);
-  }, [...nextPan]);
-
-  useEffect(() => {
-    updateZoomSpring(nextZoom);
-  }, [nextZoom]);
+  const target = useMemo(() => ({ x: nextPan[0], y: nextPan[1], k: nextZoom }), [nextPan[0], nextPan[1], nextZoom]);
+  const view = useViewTransition(target, width / 2, height / 2, nextPan[2]);
 
   // The clouds and the galaxy's stars, baked once per reply into an image in map coordinates (see nebulas.js).
   const layer = useMemo(() => bakeLayer({ nebulas: data.nebulas, stars: data.backdrop }), [data.nebulas, data.backdrop]);
   const panK = nextPan[2];
-  const [translateX, translateY] = syncedValues;
-  const transform = `translate(${translateX}, ${translateY}) scale(${panK})`;
-  const transformScale = `scale(${k})`;
+  const transform = `translate(${view.x}, ${view.y}) scale(${panK})`;
+  const transformScale = `scale(${view.k})`;
   const circumference = 2 * Math.PI * r;
   return html`
     <svg
@@ -266,8 +248,8 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
       <g id="view-scale" transform="${transformScale}" transform-origin="center" class="view">
       <g id="view" transform="${transform}" class="view">
         ${NebulaLayer({ layer, xScale, yScale, zoomLevel, hidden: nebulasHidden })}
-        ${layer && !nebulasHidden ? "" : Backdrop({ stars: data.backdrop, xScale, yScale, onScreen: nextPan[2] * nextZoom, zoomLevel })}
-        ${NebulaLabels({ nebulas: data.nebulas, xScale, yScale, zoomLevel, scale: panK * k, hidden: nebulasHidden })}
+        ${layer && (layer.stars_only || !nebulasHidden) ? "" : Backdrop({ stars: data.backdrop, xScale, yScale, onScreen: nextPan[2] * nextZoom, zoomLevel })}
+        ${NebulaLabels({ nebulas: data.nebulas, xScale, yScale, zoomLevel, scale: panK * view.k, hidden: nebulasHidden })}
         ${repeat(
           reorderedDecks,
           deck => deck.slug,
