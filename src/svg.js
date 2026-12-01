@@ -19,10 +19,10 @@ import { Gradients } from "./gradients.js";
 import { MANA, BLACK_EDGE } from "./palette.js";
 import { Backdrop } from "./backdrop.js";
 import { bakeLayer, NebulaLayer, NebulaLabels } from "./nebulas.js";
-import { panFor, zoomScaleFor, deckRadiusFor } from "./pan.js";
+import { panFor, zoomScaleFor, deckRadiusFor, VIEW_SPRING } from "./pan.js";
 
 const useZoomSpring = (ik) => {
-  const k = useSpring2({ fromValue: ik, toValue: ik, stiffness: 150, damping: 50, mass: 3 });
+  const k = useSpring2({ ...VIEW_SPRING, fromValue: ik, toValue: ik });
   const update = useCallback((_k) => {
     k.updateConfig({ toValue: _k });
     k.start();
@@ -33,8 +33,8 @@ const useZoomSpring = (ik) => {
 };
 
 const usePanSpring = (ix, iy) => {
-  const x = useSpring2({ fromValue: ix, toValue: ix, stiffness: 100, damping: 50, mass: 10 });
-  const y = useSpring2({ fromValue: iy, toValue: iy, stiffness: 100, damping: 50, mass: 10 });
+  const x = useSpring2({ ...VIEW_SPRING, fromValue: ix, toValue: ix });
+  const y = useSpring2({ ...VIEW_SPRING, fromValue: iy, toValue: iy });
   const update = useCallback((_x, _y, _k) => {
     x.updateConfig({ toValue: _x });
     y.updateConfig({ toValue: _y });
