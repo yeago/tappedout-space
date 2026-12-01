@@ -175,14 +175,17 @@ test('backdrop: colours by identity in the palette, opacity fades in as you zoom
   const out = await page.evaluate(async () => {
     const m = await import('/src/backdrop.js');
     return {
-      colors: ['W', 'U', 'B', 'R', 'G', 'C', 'WU', 'BRG', '', null].map(m.starColor),
       opacity: [0, 1, 2, 3, 4, 5].map(m.starOpacity),
+      fills: ['WU', 'UW', 'GB', 'BRG', 'R', 'WUBG', 'WUBRG', 'C', ''].map(m.starFill),
+      combos: Object.keys(m.GALAXY).length,
     };
   });
-  assert.deepStrictEqual(out.colors.slice(0, 2), ['var(--mana-w, #e8e8e8)', 'var(--mana-u, #4aa3ff)']);
-  assert.strictEqual(out.colors[2], '#8a8794'); // black: a visible grey on the night sky
-  assert.deepStrictEqual(out.colors.slice(6, 8), ['var(--mana-m, #ffd446)', 'var(--mana-m, #ffd446)']);
-  assert.deepStrictEqual(out.colors.slice(8), ['var(--mana-c, #8a9098)', 'var(--mana-c, #8a9098)']);
+  // the galaxy palette: one colour per identity (32), any input order, five-colour gold, empty = colourless
+  assert.strictEqual(out.combos, 32);
+  assert.strictEqual(out.fills[0], out.fills[1]); // WU == UW
+  assert.strictEqual(new Set(out.fills.slice(0, 7)).size, 6);
+  assert.strictEqual(out.fills[6], '#ffd446'); // WUBRG
+  assert.strictEqual(out.fills[7], out.fills[8]); // C == ''
   for (let i = 1; i < 6; i++) assert.ok(out.opacity[i] <= out.opacity[i - 1], 'monotonic');
   assert.ok(out.opacity[0] > 0.8); // the galaxy view
   assert.strictEqual(out.opacity[5], 0);
@@ -213,17 +216,21 @@ test('backdrop: drawn behind the decks, visible in the galaxy (zoom 0), hidden a
       pe: g && getComputedStyle(g).pointerEvents,
       hidden: g && g.getAttribute('aria-hidden'),
       opacity: g && Number(g.style.opacity),
+      legend: document.querySelectorAll('details.legend li').length,
     };
   });
   const out = await state();
   assert.strictEqual(out.stars, 300);
+  assert.strictEqual(out.legend, 32); // the legend lists every star colour while zoomed out
   assert.ok(out.first, 'stars come before (under) the decks');
   assert.strictEqual(out.pe, 'none');
   assert.strictEqual(out.hidden, 'true');
   assert.ok(out.opacity > 0.8);
   await page.evaluate((slug) => { location.hash = slug + '?zoom=5'; }, SLUG);
   await page.waitForTimeout(400);
-  assert.strictEqual((await state()).opacity, 0);
+  const close = await state();
+  assert.strictEqual(close.opacity, 0);
+  assert.strictEqual(close.legend, 0); // no legend when the stars are gone
 });
 
 test('backdrop: no backdrop in the reply (older tappedout) draws nothing and breaks nothing', async (page) => {
