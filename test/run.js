@@ -405,6 +405,19 @@ test('zoom: double-click zooms in a level; a single click still flies at once', 
   assert.ok((await page.evaluate(() => location.hash)).startsWith('#' + other));  // no double-tap wait
 });
 
+test('legend: inside the map area, clear of the page\'s ad column and sticky footer strips', async (page) => {
+  await page.addInitScript(() => { window.deckSpaceInsetLeft = 324; window.deckSpaceInsetBottom = 90; });
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=1`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('details.legend');
+  const box = await page.evaluate(() => {
+    const leg = document.querySelector('details.legend'); leg.open = true;
+    const b = leg.getBoundingClientRect(); return { left: b.left, bottom: innerHeight - b.bottom };
+  });
+  assert.strictEqual(Math.round(box.left), 324 + 12);   // right of the ad column, never over the 300x600
+  assert.strictEqual(Math.round(box.bottom), 90 + 12);  // above the sticky footer
+});
+
 // ---- runner ----------------------------------------------------------------------------------
 (async () => {
   await new Promise((resolve) => server.listen(0, resolve));
