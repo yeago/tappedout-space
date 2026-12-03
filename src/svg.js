@@ -19,6 +19,7 @@ import { Gradients } from "./gradients.js";
 import { MANA, BLACK_EDGE } from "./palette.js";
 import { Backdrop } from "./backdrop.js";
 import { bakeLayer, NebulaLayer, NebulaLabels, nebulaAt, cloudOpacity } from "./nebulas.js";
+import { currentHash, setHash } from "./hash.js";
 import { attachCamera, camera, cameraFrame, camTransform, flyTo, home, justDragged } from "./camera.js";
 import { panFor, zoomScaleFor, deckRadiusFor, VIEW_SPRING, viewAt } from "./pan.js";
 
@@ -137,10 +138,10 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
       const slug = e.target.dataset.slug;
       // The "you are here" locator: back to your neighbourhood.
       if (e.target.closest && e.target.closest('.locator')) {
-        const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
+        const { params } = currentHash();
         params.set('zoom', '2');
         params.delete('nebula');
-        window.location.hash = (focused || '') + '?' + params;
+        setHash(focused || '', params);
         return;
       }
       const n = e.target.dataset && e.target.dataset.nebula;
@@ -153,10 +154,9 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
         const hit = nebulaAt({ nebulas: data.nebulas.nebulas, glow: data.nebulas.glow }, mx, my);
         if (hit) return pickNebula(hit);
       }
-      const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
+      const { params } = currentHash();
       params.delete('nebula');  // opening a deck leaves the picked nebula
-      const rest = params.toString();
-      if (slug) window.location.hash = slug + (rest ? '?' + rest : '');
+      if (slug) setHash(slug, params);
       //if (slug) focus(slug);
     },
     [focus, unfocus, focused, data, nebulasHidden, zoomLevel, pickNebula]
