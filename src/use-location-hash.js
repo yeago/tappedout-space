@@ -1,10 +1,11 @@
 import { useEffect, useState, useCallback, useMemo } from './packages.js';
+import { parseHash, setHash } from './hash.js';
 
 export const useLocationHash = () => {
-  const [hash, setHash] = useState(window.location.hash);
+  const [hash, setHashState] = useState(window.location.hash);
   const onChange = useCallback((e) => {
-    setHash(window.location.hash);
-  }, [setHash]);
+    setHashState(window.location.hash);
+  }, [setHashState]);
   useEffect(() => {
     window.addEventListener("hashchange", onChange, false);
     return () => {
@@ -16,9 +17,8 @@ export const useLocationHash = () => {
 
 export const useLocationHashQueryParams = () => {
   const hash = useLocationHash();
-  const [head, hashParamString] = hash.split('?');
   return useMemo(() => {
-    const queryParams = new URLSearchParams(hashParamString);
+    const { slug, params: queryParams } = parseHash(hash);
     const updateQueryParams = (newParams) => {
       const newQueryParams = new URLSearchParams(queryParams);
       Object.entries(newParams).forEach(([key, value]) => {
@@ -28,8 +28,8 @@ export const useLocationHashQueryParams = () => {
           newQueryParams.set(key, value);
         }
       });
-      location.hash = head + '?' + newQueryParams;
+      setHash(slug, newQueryParams);
     };
     return { queryParams, updateQueryParams };
-  }, [hashParamString, head]);
+  }, [hash]);
 };

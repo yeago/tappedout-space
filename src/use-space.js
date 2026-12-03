@@ -1,12 +1,13 @@
 import { useEffect, useState, useReducer } from "./packages.js";
 import { useLocationHash } from "./use-location-hash.js";
+import { parseHash, setHash } from "./hash.js";
 import { defaultSlug, fetchDeck } from "./fetch-deck.js";
 
 const initialState = {
   bySlug: {
     // { json, slug, loading }
   },
-  lastLoadingSlug: location.hash.replace('#', ''),
+  lastLoadingSlug: parseHash(location.hash).slug,
   lastLoadedSlug: null,
   loading: false,
   error: null,
@@ -79,10 +80,10 @@ export const useSpace = () => {
   const [attempt, setAttempt] = useState(0);
   // The hash also carries view settings (e.g. "#my-deck?zoom=3"), and every zoom step
   // rewrites it. Only a different deck needs a fetch, so depend on the slug alone.
-  const slug = hash ? hash.replace("#", "").split("?")[0] : "";
+  const slug = parseHash(hash).slug;
   useEffect(async () => {
     if (!slug) {
-      window.location.hash = defaultSlug;
+      if (defaultSlug) setHash(defaultSlug, parseHash(window.location.hash).params);
       return;
     }
     dispatch({ type: "load", slug });

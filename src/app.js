@@ -17,6 +17,7 @@ import { Svg } from "./svg.js";
 import { Hud } from "./hud.js";
 import { useComposeActiveState } from "./use-compose-active-state.js";
 import { useLocationHash, useLocationHashQueryParams } from "./use-location-hash.js";
+import { currentHash, setHash } from "./hash.js";
 import { useSpace } from "./use-space.js";
 import { useZoomLevels } from "./use-zoom-levels.js";
 import { ZoomControls } from "./zoom-controls.js";
@@ -92,11 +93,9 @@ export const App = virtual(() => {
   const pickNebula = useCallback((nebula) => updateQueryParams({ nebula: nebula ? nebulaSlug(nebula) : null }), [updateQueryParams]);
   const recentre = useCallback(() => {
     home();
-    const params = new URLSearchParams(window.location.hash.split("?")[1] || "");
+    const { slug: inHash, params } = currentHash();
     params.delete("nebula");
-    const rest = params.toString();
-    const slugNow = defaultSlug && focused !== defaultSlug ? defaultSlug : (window.location.hash.slice(1).split("?")[0] || defaultSlug);
-    window.location.hash = slugNow + (rest ? "?" + rest : "");
+    setHash(defaultSlug && focused !== defaultSlug ? defaultSlug : (inHash || defaultSlug), params);
   }, [focused]);
   const toggleNebulas = useCallback(() => {
     setHiddenNebulas((h) => { setNebulasHidden(!h); return !h; });

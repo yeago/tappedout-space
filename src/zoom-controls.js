@@ -9,8 +9,12 @@ const ZoomButton = ({ direction, className }) => {
   const { queryParams, updateQueryParams } = useLocationHashQueryParams();
   const zoom = getZoomLevel(queryParams);
   const targetZoom = clamp(zoom + direction, MIN, MAX);
+  // The universe stop (the user's ladder: "universe -> galaxy -> ..."): zooming out of the galaxy opens the universe
+  // page, when the site says there is one (window.django.universeUrl, only while the public pages are live).
+  const universe = direction === -1 && zoom === MIN && window.django && window.django.universeUrl;
   const handleClick = (e) => {
     e.preventDefault();
+    if (universe) { window.location.href = universe; return; }
     updateQueryParams({ zoom: targetZoom });
   };
   return html`
@@ -46,6 +50,8 @@ const ZoomButton = ({ direction, className }) => {
         }
       `}"
       @click=${handleClick}
+      title=${universe ? "Zoom out to the universe" : direction === 1 ? "Zoom in" : "Zoom out"}
+      data-universe=${universe ? "1" : ""}
     >
       ${icon}
     </a>

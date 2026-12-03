@@ -684,6 +684,80 @@ test('legend: clear of the ad column even before the ad fills (no left inset yet
   }
 });
 
+// ---- the Dec 3 URL merge: #deck=<slug>&zoom=…&nebula=… (and the legacy #<slug>?zoom=…), the universe stop ----------
+const asMergedPage = (page, extra = {}) => page.addInitScript((extra) => {
+  // index.html assigns window.django; add what the site's /mtg-deck-space/<format>/ page sets on top of it
+  let v;
+  Object.defineProperty(window, 'django', { configurable: true, get: () => v, set: (x) => { v = Object.assign(x, { hashStyle: 'deck' }, extra); } });
+}, extra);
+
+test('hash: parses both spellings and writes the page\'s own', async (page) => {
+  await page.goto(`http://localhost:${server.address().port}/blank`);
+  const out = await page.evaluate(async () => {
+    const { parseHash, formatHash } = await import('/src/hash.js');
+    const p = (h) => { const r = parseHash(h); return [r.slug, r.params.toString()]; };
+    return {
+      fresh: p('#deck=my-deck&zoom=1&nebula=the-void'), reordered: p('#zoom=1&deck=my-deck'), legacy: p('#my-deck?zoom=3&nebula=x'),
+      bare: p('#my-deck'), empty: p(''), zoomOnly: p('#zoom=2'),
+      newStyle: formatHash('my-deck', new URLSearchParams('zoom=2&nebula=x'), 'deck'),
+      oldStyle: formatHash('my-deck', new URLSearchParams('zoom=2'), 'legacy'),
+      noParams: formatHash('my-deck', null, 'deck'),
+    };
+  });
+  assert.deepStrictEqual(out.fresh, ['my-deck', 'zoom=1&nebula=the-void']);
+  assert.deepStrictEqual(out.reordered, ['my-deck', 'zoom=1']);
+  assert.deepStrictEqual(out.legacy, ['my-deck', 'zoom=3&nebula=x']);
+  assert.deepStrictEqual(out.bare, ['my-deck', '']);
+  assert.deepStrictEqual(out.empty, ['', '']);
+  assert.deepStrictEqual(out.zoomOnly, ['', 'zoom=2']);  // a view with no deck: the page's own deck fills in
+  assert.strictEqual(out.newStyle, '#deck=my-deck&zoom=2&nebula=x');
+  assert.strictEqual(out.oldStyle, '#my-deck?zoom=2');
+  assert.strictEqual(out.noParams, '#deck=my-deck');
+});
+
+test('merged page: #deck= opens the deck, and zooming keeps the new spelling', async (page) => {
+  await asMergedPage(page);
+  const requested = [];
+  await page.route('**/api/decks/**', (route) => { requested.push(new URL(route.request().url()).pathname); route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }); });
+  await page.goto(`http://localhost:${server.address().port}/#deck=${SLUG}&zoom=1`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  assert.deepStrictEqual(requested, [`/api/decks/${SLUG}/space/`]);
+  await page.click('.zoom-controls a.top');
+  await page.waitForFunction(() => location.hash.includes('zoom=2'));
+  assert.strictEqual(await page.evaluate(() => location.hash), `#deck=${SLUG}&zoom=2`);
+});
+
+test('merged page: an old link\'s hash (carried by the 301) still opens its deck and view', async (page) => {
+  await asMergedPage(page);
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=3`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  await page.click('.zoom-controls a.bottom');
+  await page.waitForFunction(() => location.hash.includes('zoom=2'));
+  assert.strictEqual(await page.evaluate(() => location.hash), `#deck=${SLUG}&zoom=2`);
+});
+
+test('universe stop: zooming out of the galaxy opens the universe page, only when the site gives one', async (page) => {
+  await asMergedPage(page, { universeUrl: '/blank?universe' });
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#deck=${SLUG}&zoom=1`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  assert.strictEqual(await page.$eval('.zoom-controls a.bottom', (a) => a.dataset.universe), '');  // not at the galaxy yet
+  await page.click('.zoom-controls a.bottom');
+  await page.waitForFunction(() => location.hash.includes('zoom=0'));
+  assert.strictEqual(await page.$eval('.zoom-controls a.bottom', (a) => a.title), 'Zoom out to the universe');
+  await Promise.all([page.waitForURL('**/blank?universe'), page.click('.zoom-controls a.bottom')]);
+});
+
+test('universe stop: without a universe page, zoom-out simply stops at the galaxy', async (page) => {
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=0`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  await page.click('.zoom-controls a.bottom');
+  await page.waitForTimeout(300);
+  assert.strictEqual(await page.evaluate(() => location.hash), `#${SLUG}?zoom=0`);
+});
+
 // ---- runner ----------------------------------------------------------------------------------
 (async () => {
   await new Promise((resolve) => server.listen(0, resolve));
