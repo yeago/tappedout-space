@@ -5,8 +5,9 @@ const NUDGES = [0, -1.3, 1.3];
 
 // Greedy placement, in order (biggest nebula first). items: [{ x, y, text, px? }] in screen px. Returns [{ dy, crowded }]
 // with dy in screen px. Off-screen names don't block anything.
-export const placeLabels = (items, px, width = Infinity, height = Infinity) => {
-  const placed = [];
+// `reserved`: screen boxes [{ x0, y0, x1, y1 }] that names must not sit under (the map's own controls).
+export const placeLabels = (items, px, width = Infinity, height = Infinity, reserved = []) => {
+  const placed = [...reserved];
   return items.map(({ x, y, text, px: own }) => {
     const p = own || px;  // an item may have its own size (the smaller region names)
     const h = p * 1.25;

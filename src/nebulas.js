@@ -280,6 +280,12 @@ export const labelOrder = (list, glow = null) => {
   return list.map((n, i) => [score(n, i), i, n]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map((x) => x[2]);
 };
 
+// The top-right corner the Nebulas toggle (top 12 px) and the "Jump to a nebula" picker (top 52 px, at most 190 px
+// wide) sit in (NebulaToggle, NebulaPicker): names there would be hidden under them (Lord's review of #33).
+export const CONTROLS_BOX = { w: 214, h: 86 };
+export const controlBoxes = (width, hasPicker) =>
+  (Number.isFinite(width) && hasPicker ? [{ x0: width - CONTROLS_BOX.w, x1: width, y0: 0, y1: CONTROLS_BOX.h }] : []);
+
 const labelText = (n) => (n.name || n.themes[0] || "").toUpperCase();
 
 export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, camScale = 1, toScreen, width, height, picked, hidden }) => {
@@ -294,7 +300,8 @@ export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, camSca
     ...regions.map((r) => ({ at: r.label, text: r.name || "", px: px * REGION_PX_RATIO })),
   ];
   const all = toScreen
-    ? placeLabels(items.map(({ at, text, px: own }) => { const [x, y] = toScreen(xScale(at[0]), yScale(at[1])); return { x, y, text, px: own }; }), px, width, height)
+    ? placeLabels(items.map(({ at, text, px: own }) => { const [x, y] = toScreen(xScale(at[0]), yScale(at[1])); return { x, y, text, px: own }; }), px, width, height,
+      controlBoxes(width, (nebulas.nebulas || []).length > 0))
     : items.map(() => ({ dy: 0, crowded: false }));
   const places = all.slice(0, shown.length), regionPlaces = all.slice(shown.length);
   const tiny = level >= TINY_FROM_ZOOM ? (nebulas.tiny || []) : [];

@@ -454,6 +454,21 @@ test('nebulas v3: regions named from the regional stop in, smaller than nebula n
   assert.strictEqual(await page.$$eval('g.nebula-labels .region-label', (xs) => xs.length), 2, 'and closer in');
 });
 
+test('labels: names never sit under the top-right controls (Nebulas toggle, nebula picker)', async (page) => {
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  const out = await page.evaluate(async () => {
+    const { placeLabels } = await import('/src/labels.js');
+    const { controlBoxes } = await import('/src/nebulas.js');
+    const r = placeLabels([{ x: 1180, y: 60, text: 'UNDER THE PICKER' }, { x: 600, y: 60, text: 'IN THE CLEAR' }], 11, 1280, 860, controlBoxes(1280, true));
+    return { r, none: controlBoxes(1280, false) };
+  });
+  assert.strictEqual(out.r[0].crowded || out.r[0].dy !== 0, true, JSON.stringify(out.r[0]));
+  assert.deepStrictEqual(out.r[1], { dy: 0, crowded: false });
+  assert.deepStrictEqual(out.none, []);
+});
+
 test('nebulas v3: the haze replaces the glow (reined, tinted by colour, blurred) and an old reply still bakes', async (page) => {
   await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
   await page.goto(`http://localhost:${server.address().port}/#${SLUG}`, { waitUntil: 'domcontentloaded' });
