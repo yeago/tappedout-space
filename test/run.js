@@ -402,6 +402,94 @@ test('nebulas: one baked layer replaces the SVG stars, labels at galaxy scale, t
   assert.strictEqual(await page.$$eval('g.nebula-labels .tiny-nebula', (xs) => xs.length), 1);
 });
 
+// v3 (tappedout #4132): colour sub-regions, deck-count estimates, and the haze as the cloud layer.
+const withNebulasV3 = () => {
+  const json = JSON.parse(withNebulas());
+  const neb = json.nebulas, [cx, cy] = [neb.rein.cx, neb.rein.cy];
+  neb.nebulas.forEach((n, i) => { n.est = [12000, 1200, 15000, 3800, 5700, 900, 640][i]; });
+  neb.tiny[0].est = 2000;
+  neb.regions = [{ parent: 0, name: 'Gruul Cascade', colours: 'RG', share: 0.02, label: [cx, cy - 0.15], est: 1200 },
+    { parent: 1, name: 'Black Vampires', colours: 'B', share: 0.01, label: [cx + 0.2, cy + 0.15], est: 830 }];
+  const x0 = cx - 1, y0 = cy - 1, dx = 2 / 64, dy = 2 / 64, cells = [];
+  for (let i = 20; i < 44; i++) for (let j = 20; j < 44; j++) cells.push([i, j, 1 + ((i * j) % 7), (i + j) % 2 ? 'RG' : 'U']);
+  cells.push([63, 63, 50, 'W']);  // an outlying cell: reined in, not stretching the layer
+  neb.haze = { bins: 64, x0, y0, dx, dy, cells };
+  return JSON.stringify(json);
+};
+
+test('nebulas v3: regions named from the regional stop in, smaller than nebula names; estimates on hover', async (page) => {
+  const body = withNebulasV3();
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}?zoom=0`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  await page.waitForTimeout(400);
+  const at0 = await page.evaluate(() => ({
+    regions: document.querySelectorAll('g.nebula-labels .region-label').length,
+    names: document.querySelectorAll('g.nebula-labels .nebula-label').length,
+    title: [...document.querySelectorAll('g.nebula-labels .nebula-label title')].map((t) => t.textContent).find((t) => t.startsWith('The Zombie Horde')),
+    tiny: document.querySelector('g.nebula-labels .tiny-nebula title').textContent,
+    picker: [...document.querySelectorAll('.nebula-picker option')].map((o) => o.textContent).find((t) => t.startsWith('The Treasure Coast')),
+    hud: (document.querySelector('.hud .hint strong') || { title: '' }).title,
+  }));
+  assert.strictEqual(at0.regions, 0, 'regions only from the regional stop');
+  assert.strictEqual(at0.names, 7);
+  assert.ok(at0.title.startsWith('The Zombie Horde · ~12,000 decks'), at0.title);
+  assert.ok(at0.tiny.startsWith('Tiny Zombies · ~2,000 decks'), at0.tiny);
+  assert.strictEqual(at0.picker, 'The Treasure Coast (~15,000 decks)');
+  assert.ok(at0.hud.includes('~12,000 decks'), at0.hud);
+  await page.evaluate((slug) => { location.hash = slug + '?zoom=1'; }, SLUG);
+  await page.waitForTimeout(500);
+  const at1 = await page.evaluate(() => {
+    const r = [...document.querySelectorAll('g.nebula-labels .region-label')];
+    const n = document.querySelector('g.nebula-labels .nebula-label');
+    const size = (el) => el.getBoundingClientRect().height;
+    return { count: r.length, titles: r.map((x) => x.querySelector('title').textContent), smaller: r.every((x) => size(x) < size(n)),
+      italic: r.every((x) => getComputedStyle(x).fontStyle === 'italic') };
+  });
+  assert.strictEqual(at1.count, 2);
+  assert.deepStrictEqual(at1.titles.sort(), ['Black Vampires · ~830 decks', 'Gruul Cascade · ~1,200 decks']);
+  assert.ok(at1.smaller && at1.italic, JSON.stringify(at1));
+  await page.evaluate((slug) => { location.hash = slug + '?zoom=3'; }, SLUG);
+  await page.waitForTimeout(500);
+  assert.strictEqual(await page.$$eval('g.nebula-labels .region-label', (xs) => xs.length), 2, 'and closer in');
+});
+
+test('nebulas v3: the haze replaces the glow (reined, tinted by colour, blurred) and an old reply still bakes', async (page) => {
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: FIXTURE }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.deck', { timeout: 15000 });
+  const out = await page.evaluate(async (body) => {
+    const m = await import('/src/nebulas.js');
+    const json = m.reinReply(JSON.parse(body));
+    const neb = json.nebulas, pts = neb.haze.pts;
+    const far = pts.find((p) => p[3] === 'W');
+    const rein = m.reiner(JSON.parse(body).nebulas.rein);
+    const h = JSON.parse(body).nebulas.haze, raw = [h.x0 + 63.5 * h.dx, h.y0 + 63.5 * h.dy];
+    const layer = m.bakeLayer({ nebulas: neb, stars: [] });
+    const glowOnly = m.bakeLayer({ nebulas: { ...neb, haze: undefined }, stars: [] });
+    // pixels: a red-green cell's tint is mostly red+green, a lone blue one blue; empty space transparent
+    const px = m.hazePixels([[0.25, 0.5, 10, 'RG'], [0.75, 0.5, 10, 'U']], 0, 0, 1, 1, 64);
+    const at = (x, y) => Array.from(px.data.slice((Math.floor((1 - y) * px.height) * px.width + Math.floor(x * px.width)) * 4).slice(0, 4));
+    return { n: pts.length, cells: h.cells.length, far, want: rein(raw[0], raw[1]), regionLabel: neb.regions[0].label,
+      regionWant: rein(...JSON.parse(body).nebulas.regions[0].label), layer: !!layer, glowOnly: !!glowOnly,
+      // the layer's bounds come from the haze (incl. the reined outlier), not the glow's far point
+      width: layer.x1 - layer.x0, glowWidth: glowOnly.x1 - glowOnly.x0,
+      rg: at(0.25, 0.5), u: at(0.75, 0.5), empty: at(0.02, 0.02), tint: m.hazeTint('WUBRG'), none: m.hazeTint(''),
+      est: [m.estText(1200), m.estText(15000), m.estText(null), m.estText(0)] };
+  }, withNebulasV3());
+  assert.strictEqual(out.n, out.cells);
+  assert.deepStrictEqual(out.far.slice(0, 2), out.want);  // cell centres reined like every other coordinate
+  assert.deepStrictEqual(out.regionLabel, out.regionWant);
+  assert.ok(out.layer && out.glowOnly);
+  assert.ok(out.width < out.glowWidth, JSON.stringify([out.width, out.glowWidth]));
+  assert.ok(out.rg[0] > out.rg[2] && out.rg[1] > out.rg[2] && out.rg[3] > 200, 'RG: ' + out.rg);
+  assert.ok(out.u[2] > out.u[0] && out.u[3] > 200, 'U: ' + out.u);
+  assert.strictEqual(out.empty[3], 0);
+  assert.strictEqual(out.tint.length, 3);
+  assert.deepStrictEqual(out.none, [191, 191, 204]);
+  assert.deepStrictEqual(out.est, ['~1,200 decks', '~15,000 decks', '', '']);
+});
+
 test('nebulas: the toggle (neighbourhood and closer only) hides them and brings the plain stars back, remembered', async (page) => {
   const body = withNebulas();
   await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
