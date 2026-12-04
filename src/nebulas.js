@@ -69,9 +69,24 @@ export const reinReply = (json) => {
       glow_raw: neb.glow || [],
       nebulas: (neb.nebulas || []).map((n) => ({ ...n, label: f(n.label[0], n.label[1]) })),
       tiny: (neb.tiny || []).map((t) => ({ ...t, label: f(t.label[0], t.label[1]) })),
+      regions: (neb.regions || []).map((r) => ({ ...r, label: f(r.label[0], r.label[1]) })),
+      haze: neb.haze ? { ...neb.haze, pts: hazePoints(neb.haze, f) } : neb.haze,
     } : neb,
   };
 };
+
+// v3 haze: a 2-D histogram of every sampled deck in the model's own coordinates (bins x bins cells of dx by dy from
+// x0, y0; only non-empty cells are sent, as [i, j, count, colour identity]). Its cell centres, reined like everything
+// else: [[x, y, count, colours]]. It replaces the glow points as the cloud layer and covers every deck, not only the
+// clustered ones.
+export const hazePoints = (haze, f = (x, y) => [x, y]) => {
+  if (!haze || !Array.isArray(haze.cells)) return [];
+  return haze.cells.map(([i, j, n, key]) => [...f(haze.x0 + (i + 0.5) * haze.dx, haze.y0 + (j + 0.5) * haze.dy), n, key]);
+};
+
+// "~1,200 decks" (the build's estimate for the whole format, already rounded); "" when there's none.
+export const estText = (est) => (Number.isFinite(est) && est > 0 ? "~" + Math.round(est).toLocaleString("en-US") + " decks" : "");
+const withEst = (text, est) => (estText(est) ? text + " · " + estText(est) : text);
 
 export const hue = (i) => `hsl(${(i * 137.508) % 360}, 85%, 60%)`;
 
@@ -81,6 +96,9 @@ export const CLOUD_OPACITY = { 0: 1, 1: 0.75, 2: 0.3, 3: 0 };  // galaxy, region
 // every named nebula is a candidate there, and the tiny ones show as small rings from level 0 (named on hover).
 export const LABELS_SHOWN = { 0: 60, 1: 60, 2: 16, 3: 8 };  // collisions thin them (placeLabels)
 export const TINY_FROM_ZOOM = 0;
+// v3 colour sub-regions ("Gruul Cascade"): named at the regional stop and closer, smaller and fainter than the nebula
+// names, which they never push aside (placed after them; one that collides hides and shows on hover).
+export const REGIONS_FROM_ZOOM = 1, REGION_PX_RATIO = 0.75;
 export const cloudOpacity = (zoomLevel) => CLOUD_OPACITY[Math.round(zoomLevel)] ?? 0;
 
 const sprites = {};
@@ -105,6 +123,61 @@ const sprite = (colour, size, core) => {
   }
   return (sprites[key] = c);
 };
+// The haze tint: the mean of a cell's mana colours (as the approved preview, Lord's v3-render.py).
+const MANA = { W: [250, 242, 204], U: [89, 153, 255], B: [166, 115, 217], R: [255, 102, 77], G: [89, 217, 115], C: [191, 191, 204] };
+export const hazeTint = (key) => {
+  const cs = String(key || "").split("").filter((c) => MANA[c]).map((c) => MANA[c]);
+  const list = cs.length ? cs : [MANA.C];
+  return [0, 1, 2].map((k) => list.reduce((a, c) => a + c[k], 0) / list.length);
+};
+const blur1d = (src, w, h, sigma, horizontal) => {
+  const r = Math.max(1, Math.ceil(sigma * 3)), k = [];
+  let sum = 0;
+  for (let i = -r; i <= r; i++) { const v = Math.exp(-(i * i) / (2 * sigma * sigma)); k.push(v); sum += v; }
+  for (let i = 0; i < k.length; i++) k[i] /= sum;
+  const out = new Float32Array(src.length);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let acc = 0;
+      for (let i = -r; i <= r; i++) {
+        const xx = horizontal ? x + i : x, yy = horizontal ? y : y + i;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        acc += src[yy * w + xx] * k[i + r];
+      }
+      out[y * w + x] = acc;
+    }
+  }
+  return out;
+};
+// The haze as RGBA pixels on a small grid over [x0, x1] x [y0, y1] (y up): counts and count-weighted colours binned,
+// Gaussian-blurred, then colour = weighted mean tint and brightness = sqrt(density / its 99.5th percentile). Blurred
+// here, once, so no canvas or SVG filter is needed (Safari has no canvas filter). The bake scales it up smoothly.
+export const HAZE_GRID = 256;
+export const hazePixels = (pts, x0, y0, x1, y1, gw = HAZE_GRID) => {
+  const gh = Math.max(1, Math.round(gw * (y1 - y0) / (x1 - x0)));
+  const n = gw * gh, dens = new Float32Array(n), ch = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+  for (const [x, y, count, key] of pts) {
+    const i = Math.min(gw - 1, Math.max(0, Math.floor((x - x0) / (x1 - x0) * gw)));
+    const j = Math.min(gh - 1, Math.max(0, Math.floor((1 - (y - y0) / (y1 - y0)) * gh)));
+    const t = hazeTint(key), at = j * gw + i;
+    dens[at] += count;
+    for (let k = 0; k < 3; k++) ch[k][at] += t[k] * count;
+  }
+  const sigma = Math.max(1.2, gw * 4 / 420);
+  const blur = (a) => blur1d(blur1d(a, gw, gh, sigma, true), gw, gh, sigma, false);
+  const d = blur(dens), c = ch.map(blur);
+  const nz = Array.from(d).filter((v) => v > 1e-6).sort((a, b) => a - b);
+  const top = nz.length ? nz[Math.min(nz.length - 1, Math.floor(nz.length * 0.995))] : 1;
+  const px = new Uint8ClampedArray(n * 4);
+  for (let at = 0; at < n; at++) {
+    if (d[at] <= 1e-6) continue;
+    const glow = Math.min(1, Math.sqrt(d[at] / top));
+    for (let k = 0; k < 3; k++) px[at * 4 + k] = Math.min(255, c[k][at] / d[at] * 1.15);
+    px[at * 4 + 3] = Math.round(255 * glow);
+  }
+  return { width: gw, height: gh, data: px };
+};
+
 const hexToRgb = (hex) => {
   const n = parseInt(hex.slice(1), 16);
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
@@ -117,10 +190,11 @@ const hexToRgb = (hex) => {
 export const BAKE_STARS_FROM = 1000;
 export const bakeLayer = ({ nebulas, stars, width = 1600 }) => {
   if (typeof document === "undefined") return null;
-  const glowPts = (nebulas && nebulas.glow) || [];
-  const starsOnly = !glowPts.length;
+  const hazePts = (nebulas && nebulas.haze && nebulas.haze.pts) || [];
+  const glowPts = hazePts.length ? [] : (nebulas && nebulas.glow) || [];  // the haze replaces the glow as the clouds
+  const starsOnly = !glowPts.length && !hazePts.length;
   if (starsOnly && (stars || []).length < BAKE_STARS_FROM) return null;
-  const pts = [...glowPts.map(([x, y]) => [x, y]), ...(stars || []).map((s) => [s.x, s.y])];
+  const pts = [...hazePts.map(([x, y]) => [x, y]), ...glowPts.map(([x, y]) => [x, y]), ...(stars || []).map((s) => [s.x, s.y])];
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   const pad = 0.06 * Math.max(x1 - x0, y1 - y0);
@@ -131,6 +205,20 @@ export const bakeLayer = ({ nebulas, stars, width = 1600 }) => {
   const g = c.getContext("2d");
   if (!g) return null;
   const px = (x) => (x - x0) / (x1 - x0) * W, py = (y) => (1 - (y - y0) / (y1 - y0)) * H; // y up, as yScale
+  if (hazePts.length) {
+    const hz = hazePixels(hazePts, x0, y0, x1, y1);
+    const hc = document.createElement("canvas");
+    hc.width = hz.width; hc.height = hz.height;
+    const hg = hc.getContext("2d");
+    if (hg) {
+      const img = hg.createImageData(hz.width, hz.height);
+      img.data.set(hz.data);
+      hg.putImageData(img, 0, 0);
+      g.imageSmoothingEnabled = true;
+      if ("imageSmoothingQuality" in g) g.imageSmoothingQuality = "high";
+      g.drawImage(hc, 0, 0, W, H);
+    }
+  }
   const blob = Math.max(24, W * 0.045);
   g.globalCompositeOperation = "lighter";
   g.globalAlpha = 0.05;
@@ -192,6 +280,12 @@ export const labelOrder = (list, glow = null) => {
   return list.map((n, i) => [score(n, i), i, n]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map((x) => x[2]);
 };
 
+// The top-right corner the Nebulas toggle (top 12 px) and the "Jump to a nebula" picker (top 52 px, at most 190 px
+// wide) sit in (NebulaToggle, NebulaPicker): names there would be hidden under them (Lord's review of #33).
+export const CONTROLS_BOX = { w: 214, h: 86 };
+export const controlBoxes = (width, hasPicker) =>
+  (Number.isFinite(width) && hasPicker ? [{ x0: width - CONTROLS_BOX.w, x1: width, y0: 0, y1: CONTROLS_BOX.h }] : []);
+
 const labelText = (n) => (n.name || n.themes[0] || "").toUpperCase();
 
 export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, camScale = 1, toScreen, width, height, picked, hidden }) => {
@@ -200,22 +294,33 @@ export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, camSca
   const shown = labelOrder(nebulas.nebulas || [], nebulas.glow).slice(0, LABELS_SHOWN[level] || 0);
   const px = labelPx(camScale);
   const size = px / Math.max(scale, 1e-6);
-  const places = toScreen
-    ? placeLabels(shown.map((n) => { const [x, y] = toScreen(xScale(n.label[0]), yScale(n.label[1])); return { x, y, text: labelText(n) }; }), px, width, height)
-    : shown.map(() => ({ dy: 0, crowded: false }));
+  const regions = level >= REGIONS_FROM_ZOOM ? [...(nebulas.regions || [])].sort((a, b) => (b.share || 0) - (a.share || 0)) : [];
+  const items = [
+    ...shown.map((n) => ({ at: n.label, text: labelText(n) })),
+    ...regions.map((r) => ({ at: r.label, text: r.name || "", px: px * REGION_PX_RATIO })),
+  ];
+  const all = toScreen
+    ? placeLabels(items.map(({ at, text, px: own }) => { const [x, y] = toScreen(xScale(at[0]), yScale(at[1])); return { x, y, text, px: own }; }), px, width, height,
+      controlBoxes(width, (nebulas.nebulas || []).length > 0))
+    : items.map(() => ({ dy: 0, crowded: false }));
+  const places = all.slice(0, shown.length), regionPlaces = all.slice(shown.length);
   const tiny = level >= TINY_FROM_ZOOM ? (nebulas.tiny || []) : [];
   const fade = CLOUD_OPACITY[level] >= 0.3 ? 0.8 : 0.6;  // close in, the names are signposts over the decks
   return svg`<g class="nebula-labels" aria-hidden="true" style="font: 600 ${size}px Helvetica Neue, Arial, sans-serif; letter-spacing: ${size * 0.18}px">
-    <style>.nebula-label { cursor: pointer; } .nebula-label.crowded { fill-opacity: 0 !important; stroke-opacity: 0; }
-      .nebula-label.crowded:hover, .nebula-label:hover { fill-opacity: 1 !important; stroke-opacity: 1; }</style>
+    <style>.nebula-label { cursor: pointer; } .nebula-label.crowded, .region-label.crowded { fill-opacity: 0 !important; stroke-opacity: 0; }
+      .nebula-label.crowded:hover, .nebula-label:hover, .region-label:hover { fill-opacity: 1 !important; stroke-opacity: 1; }</style>
     ${tiny.map((t) => svg`<circle class="tiny-nebula" cx="${xScale(t.label[0])}" cy="${yScale(t.label[1])}"
       r="${Math.max(8 / scale, Math.abs(xScale(t.radius || 0) - xScale(0)))}"
       style="fill:${hue(t.parent)};fill-opacity:.07;stroke:${hue(t.parent)};stroke-opacity:.35;stroke-width:${1 / scale}">
-      <title>${t.name}${t.commanders && t.commanders.length ? " · " + t.commanders.join(" · ") : ""}</title></circle>`)}
+      <title>${withEst(t.name, t.est)}${t.commanders && t.commanders.length ? " · " + t.commanders.join(" · ") : ""}</title></circle>`)}
+    ${regions.map((r, i) => svg`<text class="region-label${regionPlaces[i].crowded ? " crowded" : ""}" x="${xScale(r.label[0])}"
+      y="${yScale(r.label[1]) + regionPlaces[i].dy / Math.max(scale, 1e-6)}" text-anchor="middle"
+      style="font-size:${size * REGION_PX_RATIO}px;font-weight:400;font-style:italic;letter-spacing:${size * REGION_PX_RATIO * 0.06}px;fill:#d9dbeb;fill-opacity:${fade * 0.8};stroke:rgba(7,6,26,.6);stroke-width:${2 / scale};paint-order:stroke">
+      ${r.name}<title>${withEst(r.name, r.est)}</title></text>`)}
     ${shown.map((n, i) => svg`<text class="nebula-label${places[i].crowded ? " crowded" : ""}" data-nebula="${n.n}"
       x="${xScale(n.label[0])}" y="${yScale(n.label[1]) + places[i].dy / Math.max(scale, 1e-6)}" text-anchor="middle"
       style="fill:${picked && picked.n === n.n ? "#fff6c8" : "#eceeff"};fill-opacity:${picked && picked.n === n.n ? 1 : fade};stroke:rgba(7,6,26,.7);stroke-width:${3 / scale};paint-order:stroke">
-      ${labelText(n)}<title>${n.name}${n.note ? " (" + n.note + ")" : ""} · ${n.themes.join(" · ")}${n.commanders.length ? " · " + n.commanders.join(" · ") : ""}</title></text>`)}
+      ${labelText(n)}<title>${withEst(n.name, n.est)}${n.note ? " (" + n.note + ")" : ""} · ${n.themes.join(" · ")}${n.commanders.length ? " · " + n.commanders.join(" · ") : ""}</title></text>`)}
   </g>`;
 };
 
@@ -234,7 +339,7 @@ export const NebulaPicker = ({ nebulas, picked, pick }) => {
     `}"><span class="sr-only" style="position:absolute;left:-9999px">Jump to a nebula</span>
     <select @change=${choose} .value=${picked ? String(picked.n) : ""}>
       <option value="">Jump to a nebula…</option>
-      ${list.map((n) => html`<option value="${n.n}">${n.name || n.themes[0]}</option>`)}
+      ${list.map((n) => html`<option value="${n.n}">${n.name || n.themes[0]}${estText(n.est) ? " (" + estText(n.est) + ")" : ""}</option>`)}
     </select></label>`;
 };
 
