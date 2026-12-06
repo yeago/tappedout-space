@@ -282,9 +282,14 @@ export const labelOrder = (list, glow = null) => {
 
 // The top-right corner the Nebulas toggle (top 12 px) and the "Jump to a nebula" picker (top 52 px, at most 190 px
 // wide) sit in (NebulaToggle, NebulaPicker): names there would be hidden under them (Lord's review of #33).
+// Up to PHONE_MAX px wide the deck card at the top left reaches under that corner, so the picker drops below the
+// galaxy badge (top 92 px there): top 132 px, and the box names avoid runs down to it (Penny, live test 2026-12-06).
 export const CONTROLS_BOX = { w: 214, h: 86 };
+export const PHONE_MAX = 900;
+export const PICKER_TOP_PHONE = 132;
 export const controlBoxes = (width, hasPicker) =>
-  (Number.isFinite(width) && hasPicker ? [{ x0: width - CONTROLS_BOX.w, x1: width, y0: 0, y1: CONTROLS_BOX.h }] : []);
+  (Number.isFinite(width) && hasPicker
+    ? [{ x0: width - CONTROLS_BOX.w, x1: width, y0: 0, y1: width <= PHONE_MAX ? PICKER_TOP_PHONE + 34 : CONTROLS_BOX.h }] : []);
 
 const labelText = (n) => (n.name || n.themes[0] || "").toUpperCase();
 
@@ -334,6 +339,7 @@ export const NebulaPicker = ({ nebulas, picked, pick }) => {
   };
   return html`<label class="nebula-picker ${css`
       position: absolute; right: 12px; top: 52px; z-index: 1; font-size: 12px; color: #d9dcf5;
+      @media (max-width: ${PHONE_MAX}px) { top: ${PICKER_TOP_PHONE}px; }
       select { max-width: 190px; background: rgba(12, 10, 36, .85); color: #eceeff; border: 1px solid rgba(160, 150, 255, .45);
         border-radius: 6px; padding: 4px 6px; font-size: 12px; }
     `}"><span class="sr-only" style="position:absolute;left:-9999px">Jump to a nebula</span>
