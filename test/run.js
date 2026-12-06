@@ -377,6 +377,21 @@ const withNebulas = () => {
   return JSON.stringify(json);
 };
 
+test('nebulas, phone: the nebula picker sits clear of the deck card and the galaxy badge (Penny, live 2026-12-06)', async (page) => {
+  const body = withNebulas();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
+  await page.goto(`http://localhost:${server.address().port}/#${SLUG}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.nebula-picker select', { timeout: 15000 });
+  await page.waitForTimeout(400);
+  const box = async (sel) => { const el = await page.$(sel); return el && el.boundingBox(); };
+  const picker = await box('.nebula-picker select'), hud = await box('.hud'), badge = await box('.galaxy-badge');
+  const hit = (a, b) => !!(a && b) && !(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y);
+  assert.ok(picker, 'picker shown');
+  assert.strictEqual(hit(picker, hud), false, JSON.stringify({ picker, hud }));
+  assert.strictEqual(hit(picker, badge), false, JSON.stringify({ picker, badge }));
+});
+
 test('nebulas: one baked layer replaces the SVG stars, labels at galaxy scale, the card names the nebula', async (page) => {
   const body = withNebulas();
   await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
@@ -462,11 +477,12 @@ test('labels: names never sit under the top-right controls (Nebulas toggle, nebu
     const { placeLabels } = await import('/src/labels.js');
     const { controlBoxes } = await import('/src/nebulas.js');
     const r = placeLabels([{ x: 1180, y: 60, text: 'UNDER THE PICKER' }, { x: 600, y: 60, text: 'IN THE CLEAR' }], 11, 1280, 860, controlBoxes(1280, true));
-    return { r, none: controlBoxes(1280, false) };
+    return { r, none: controlBoxes(1280, false), phone: controlBoxes(390, true) };
   });
   assert.strictEqual(out.r[0].crowded || out.r[0].dy !== 0, true, JSON.stringify(out.r[0]));
   assert.deepStrictEqual(out.r[1], { dy: 0, crowded: false });
   assert.deepStrictEqual(out.none, []);
+  assert.strictEqual(out.phone[0].y1, 166, JSON.stringify(out.phone));  // phones: the picker sits lower (top 132 px)
 });
 
 test('nebulas v3: the haze replaces the glow (reined, tinted by colour, blurred) and an old reply still bakes', async (page) => {
