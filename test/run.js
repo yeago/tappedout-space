@@ -49,9 +49,9 @@ test('panFor: nothing focused shows the whole space', async (page) => {
   assert.deepStrictEqual(await panCase(page, { focusedDeck: null, zoomLevel: 3, xValues: [1], yValues: [1] }), [0, 0, 1]);
 });
 
-test('panFor: zoomed out (levels 1 and 2), centres on the whole neighbourhood, not the deck', async (page) => {
+test('panFor: regional (level 1) centres on the whole neighbourhood, not the deck', async (page) => {
   // The deck sits at the edge (0, 0) of a neighbourhood spanning x 0..8, y 0..4: centre (4, 2).
-  for (const zoomLevel of [1, 2]) {
+  for (const zoomLevel of [1]) {
     const [tx, ty, k] = await panCase(page, { focusedDeck: { x: 0, y: 0 }, zoomLevel, xValues: [0, 8, 5], yValues: [0, 4, 1] });
     assert.strictEqual(k, 100); // min(width, height)
     assert.strictEqual(tx, 200 / 2 - 40 * k); // xScale(4) = 40
@@ -59,8 +59,8 @@ test('panFor: zoomed out (levels 1 and 2), centres on the whole neighbourhood, n
   }
 });
 
-test('panFor: from zoom 3 in, centres on the deck itself', async (page) => {
-  for (const zoomLevel of [3, 4, 5]) {
+test('panFor: from the neighbourhood (level 2, the default for a link) in, centres on the deck itself', async (page) => {
+  for (const zoomLevel of [2, 3, 4, 5]) {
     const [tx, ty, k] = await panCase(page, { focusedDeck: { x: 0, y: 0 }, zoomLevel, xValues: [0, 8], yValues: [0, 4] });
     assert.deepStrictEqual([tx, ty, k], [100 - 0 * k, 50 - 100 * k, 100], 'zoom ' + zoomLevel);
   }
