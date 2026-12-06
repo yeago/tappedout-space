@@ -16,7 +16,10 @@ export const panFor = ({ focusedDeck, zoomLevel, xValues, yValues, xScale, yScal
   // centre on the whole neighbourhood (the deck included); from there in, on the deck. (Blending
   // the two landed in the empty gap when a deck sits far from its cluster.)
   const mid = (values, fallback) => values.length ? (Math.min(...values) + Math.max(...values)) / 2 : fallback;
-  const t = zoomLevel <= 2 ? 0 : 1;  // regional and the neighbourhood centre on the neighbourhood; hyper close on the deck
+  // Regional (1) centres on the neighbourhood; from the neighbourhood (2, the default stop) in, on the deck: a deck's link
+  // opens on it at level 2 (no zoom= in the tile's link or after the login detour), and a user reported "opens without
+  // the deck centred" when mlrec had put the deck at its cluster's edge (2026-12-06).
+  const t = zoomLevel <= 1 ? 0 : 1;
   const centerX = galaxy ? width / 2 : xScale(mid(xValues, focusedDeck.x) * (1 - t) + focusedDeck.x * t);
   const centerY = galaxy ? height / 2 : yScale(mid(yValues, focusedDeck.y) * (1 - t) + focusedDeck.y * t);
 
