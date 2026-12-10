@@ -392,6 +392,23 @@ test('nebulas, phone: the nebula picker sits clear of the deck card and the gala
   assert.strictEqual(hit(picker, badge), false, JSON.stringify({ picker, badge }));
 });
 
+test('nebula names: a "NAME · COMMANDER" next to its plain NAME is left out ("Duplicate names", 2026-12-10)', async (page) => {
+  if (page.url() === 'about:blank') await page.goto(`http://localhost:${server.address().port}/blank`);
+  const out = await page.evaluate(async () => {
+    const { sameNameRepeats, SAME_NAME_PX } = await import('/src/labels.js');
+    const items = [
+      { x: 100, y: 100, text: 'THE ENCHANTRESS GARDEN' },
+      { x: 160, y: 140, text: 'THE ENCHANTRESS GARDEN · TOM BOMBADIL' },  // a line apart: left out
+      { x: 100 + SAME_NAME_PX + 50, y: 100, text: 'THE ENCHANTRESS GARDEN · FAR AWAY' },  // stands apart: named
+      { x: 300, y: 300, text: 'DRACO · THE UR-DRAGON' },  // no plain DRACO drawn: named
+      { x: 600, y: 600, text: 'THE TREASURE COAST · MR. HOUSE' },
+      { x: 640, y: 620, text: 'THE TREASURE COAST · ADMIRAL BECKETT BRASS' },  // two suffixed, no plain one: both named
+    ];
+    return [...sameNameRepeats(items)];
+  });
+  assert.deepStrictEqual(out, [1]);
+});
+
 test('nebulas: one baked layer replaces the SVG stars, labels at galaxy scale, the card names the nebula', async (page) => {
   const body = withNebulas();
   await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));

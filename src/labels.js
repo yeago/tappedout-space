@@ -24,3 +24,22 @@ export const placeLabels = (items, px, width = Infinity, height = Infinity, rese
   });
 };
 
+
+// "Duplicate names" (the user, 2026-12-10, a phone shot of the EDH galaxy): finer nebulas that share a display name get
+// their lead commander added on the server ("THE ENCHANTRESS GARDEN" and "THE ENCHANTRESS GARDEN · TOM BOMBADIL",
+// tapped/deck/nebulas_core.py unique_names), and they usually sit side by side, so both names were drawn a line
+// apart. A "NAME · EXTRA" label is left out while the plain "NAME" label is drawn within SAME_NAME_PX of it on screen:
+// it still shows on hover, and once zoomed in far enough that the two stand apart. items: [{ x, y, text }] in screen
+// px, in drawing order. Returns the set of indexes to leave out.
+export const SAME_NAME_PX = 240;
+export const sameNameRepeats = (items) => {
+  const out = new Set();
+  items.forEach((it, i) => {
+    const text = it.text || "";
+    const cut = text.indexOf(" · ");
+    if (cut < 0) return;
+    const base = text.slice(0, cut);
+    if (items.some((other, j) => j !== i && other.text === base && Math.hypot(other.x - it.x, other.y - it.y) < SAME_NAME_PX)) out.add(i);
+  });
+  return out;
+};
