@@ -254,7 +254,7 @@ export const NebulaLayer = ({ layer, xScale, yScale, zoomLevel, hidden }) => {
 // without overlapping: a name that collides is nudged up or down a line, and if it still collides it hides (the
 // smaller nebula's), showing on hover or once you zoom in. Names grow a little as the camera zooms in.
 export { LABEL_PX, labelPx, placeLabels, placeNames, sameNameRepeats, SAME_NAME_PX } from "./labels.js";
-import { labelPx, placeNames } from "./labels.js";
+import { labelPx, placeLabels, placeNames } from "./labels.js";
 
 // A nebula in the URL hash (#deck?zoom=2&nebula=the-zombie-horde): Django's slugify of its name, so the deck page's
 // "In <nebula>" link (space_card.html, `|slugify`) and the map agree ("The Elf's Wood" -> "the-elfs-wood").
@@ -293,7 +293,12 @@ export const controlBoxes = (width, hasPicker) =>
 
 const labelText = (n) => (n.name || n.themes[0] || "").toUpperCase();
 
-export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, camScale = 1, toScreen, width, height, picked, hidden }) => {
+// Unnamed nebulas (the user, 2026-12-10, option (b)): a nebula whose name has no room gets a faint dot at the name's
+// spot. Tapping the dot shows the name (svg.js keeps it as `revealed`); hovering it shows the name on
+// desktop; tapping the shown name picks the nebula as before. The hit circle is bigger than the dot for fingers.
+export const NEBULA_DOT_PX = 3.5, NEBULA_DOT_HIT_PX = 16;
+
+export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, camScale = 1, toScreen, width, height, picked, hidden, revealed = null }) => {
   if (!nebulas || hidden) return "";
   const level = Math.round(zoomLevel);
   const shown = labelOrder(nebulas.nebulas || [], nebulas.glow).slice(0, LABELS_SHOWN[level] || 0);
@@ -308,14 +313,22 @@ export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, camSca
   if (toScreen) {
     const onScreen = items.map(({ at, text, px: own }) => { const [x, y] = toScreen(xScale(at[0]), yScale(at[1])); return { x, y, text, px: own }; });
     // a "NAME · EXTRA" next to its drawn plain "NAME" is left out (labels.js placeNames): hidden, hover shows it
-    all = placeNames(onScreen, shown.length, px, width, height, controlBoxes(width, (nebulas.nebulas || []).length > 0));
+    const controls = controlBoxes(width, (nebulas.nebulas || []).length > 0);
+    all = placeNames(onScreen, shown.length, px, width, height, controls);
+    // a name shown by a tap on its dot is placed on its own, clear of the controls only (Tess, #38)
+    const r = shown.findIndex((n) => n.n === revealed);
+    if (r >= 0 && all[r].crowded) {
+      const [alone] = placeLabels([onScreen[r]], px, width, height, controls);
+      all[r] = { dy: alone.crowded ? 0 : alone.dy, crowded: true };
+    }
   }
   const places = all.slice(0, shown.length), regionPlaces = all.slice(shown.length);
   const tiny = level >= TINY_FROM_ZOOM ? (nebulas.tiny || []) : [];
   const fade = CLOUD_OPACITY[level] >= 0.3 ? 0.8 : 0.6;  // close in, the names are signposts over the decks
   return svg`<g class="nebula-labels" aria-hidden="true" style="font: 600 ${size}px Helvetica Neue, Arial, sans-serif; letter-spacing: ${size * 0.18}px">
     <style>.nebula-label { cursor: pointer; } .nebula-label.crowded, .region-label.crowded { fill-opacity: 0 !important; stroke-opacity: 0; }
-      .nebula-label.crowded:hover, .nebula-label:hover, .region-label:hover { fill-opacity: 1 !important; stroke-opacity: 1; }</style>
+      .nebula-label.crowded:hover, .nebula-label:hover, .region-label:hover, .nebula-dot-hit:hover + .nebula-label { fill-opacity: 1 !important; stroke-opacity: 1; }
+      .nebula-dot-hit { fill: transparent; cursor: pointer; } .nebula-dot { pointer-events: none; }</style>
     ${tiny.map((t) => svg`<circle class="tiny-nebula" cx="${xScale(t.label[0])}" cy="${yScale(t.label[1])}"
       r="${Math.max(8 / scale, Math.abs(xScale(t.radius || 0) - xScale(0)))}"
       style="fill:${hue(t.parent)};fill-opacity:.07;stroke:${hue(t.parent)};stroke-opacity:.35;stroke-width:${1 / scale}">
@@ -324,7 +337,10 @@ export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, camSca
       y="${yScale(r.label[1]) + regionPlaces[i].dy / Math.max(scale, 1e-6)}" text-anchor="middle"
       style="font-size:${size * REGION_PX_RATIO}px;font-weight:400;font-style:italic;letter-spacing:${size * REGION_PX_RATIO * 0.06}px;fill:#d9dbeb;fill-opacity:${fade * 0.8};stroke:rgba(7,6,26,.6);stroke-width:${2 / scale};paint-order:stroke">
       ${r.name}<title>${withEst(r.name, r.est)}</title></text>`)}
-    ${shown.map((n, i) => svg`<text class="nebula-label${places[i].crowded ? " crowded" : ""}" data-nebula="${n.n}"
+    ${shown.map((n, i) => places[i].crowded && revealed !== n.n ? svg`<circle class="nebula-dot" cx="${xScale(n.label[0])}" cy="${yScale(n.label[1])}"
+      r="${NEBULA_DOT_PX / Math.max(scale, 1e-6)}" style="fill:#eceeff;fill-opacity:${fade * 0.6};stroke:rgba(7,6,26,.7);stroke-width:${1.5 / Math.max(scale, 1e-6)}"/>` : "")}
+    ${shown.map((n, i) => svg`${places[i].crowded && revealed !== n.n ? svg`<circle class="nebula-dot-hit" data-nebula-dot="${n.n}"
+      cx="${xScale(n.label[0])}" cy="${yScale(n.label[1])}" r="${NEBULA_DOT_HIT_PX / Math.max(scale, 1e-6)}"/>` : ""}<text class="nebula-label${places[i].crowded && revealed !== n.n ? " crowded" : ""}" data-nebula="${n.n}"
       x="${xScale(n.label[0])}" y="${yScale(n.label[1]) + places[i].dy / Math.max(scale, 1e-6)}" text-anchor="middle"
       style="fill:${picked && picked.n === n.n ? "#fff6c8" : "#eceeff"};fill-opacity:${picked && picked.n === n.n ? 1 : fade};stroke:rgba(7,6,26,.7);stroke-width:${3 / scale};paint-order:stroke">
       ${labelText(n)}<title>${withEst(n.name, n.est)}${n.note ? " (" + n.note + ")" : ""} · ${n.themes.join(" · ")}${n.commanders.length ? " · " + n.commanders.join(" · ") : ""}</title></text>`)}

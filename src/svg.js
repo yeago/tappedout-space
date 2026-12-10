@@ -131,6 +131,8 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
     },
     [unhighlight]
   );
+  const [revealed, setRevealed] = useState(null);  // the unnamed nebula whose name a tap on its dot is showing
+  useEffect(() => { setRevealed(null); }, [data.nebulas]);  // nebula numbers are per dataset (Tess, #38)
   const click = useCallback(
     e => {
       e.preventDefault();
@@ -144,6 +146,10 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
         setHash(focused || '', params);
         return;
       }
+      // A tap on an unnamed nebula's dot shows its name (nebulas.js NEBULA_DOT_PX); any other tap hides it again.
+      const dot = e.target.dataset && e.target.dataset.nebulaDot;
+      if (dot !== undefined) { setRevealed(Number(dot)); return; }
+      if (revealed !== null) setRevealed(null);
       const n = e.target.dataset && e.target.dataset.nebula;
       if (n !== undefined && data.nebulas) {
         return pickNebula((data.nebulas.nebulas || []).find((x) => String(x.n) === n) || null);
@@ -159,7 +165,7 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
       if (slug) setHash(slug, params);
       //if (slug) focus(slug);
     },
-    [focus, unfocus, focused, data, nebulasHidden, zoomLevel, pickNebula]
+    [focus, unfocus, focused, data, nebulasHidden, zoomLevel, pickNebula, revealed]
   );
   const toMap = useMemo(() => ({ current: null }), []);
   const nextPan = panFor({ focusedDeck: focused && bySlug[focused], zoomLevel, xValues, yValues, xScale, yScale, width, height });
@@ -331,7 +337,7 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
         ${NebulaLayer({ layer, xScale, yScale, zoomLevel, hidden: nebulasHidden })}
         ${layer && (layer.stars_only || !nebulasHidden) ? "" : Backdrop({ stars: data.backdrop, xScale, yScale, onScreen: nextPan[2] * nextZoom, zoomLevel })}
         ${NebulaLabels({ nebulas: data.nebulas, xScale, yScale, zoomLevel, scale: panK * view.k * cam.s, camScale: cam.s,
-          toScreen, width, height, picked: picked && picked.nebula, hidden: nebulasHidden })}
+          toScreen, width, height, picked: picked && picked.nebula, hidden: nebulasHidden, revealed })}
         ${repeat(
           reorderedDecks,
           deck => deck.slug,

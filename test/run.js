@@ -765,6 +765,30 @@ test('nebulas: a name is clickable (flies there, the card lists the nebula and i
   assert.ok(!(await page.evaluate(() => location.hash)).includes('nebula='), 'recentre drops the pick');
 });
 
+test('nebulas: an unnamed nebula gets a faint dot; a tap shows its name, a tap on the name flies there (the user, option (b))', async (page) => {
+  await openNebulas(page, 0);
+  const counts = () => page.evaluate(() => ({
+    crowded: document.querySelectorAll('g.nebula-labels text.nebula-label.crowded').length,
+    dots: document.querySelectorAll('g.nebula-labels circle.nebula-dot').length,
+    hits: document.querySelectorAll('g.nebula-labels circle.nebula-dot-hit').length,
+  }));
+  const before = await counts();
+  assert.ok(before.crowded >= 1, 'the test galaxy crowds at least one name');
+  assert.strictEqual(before.dots, before.crowded);  // one dot per unnamed nebula
+  assert.strictEqual(before.hits, before.crowded);
+  const n = await page.$eval('circle.nebula-dot-hit', (c) => c.dataset.nebulaDot);
+  await page.dispatchEvent('circle.nebula-dot-hit', 'click');
+  await page.waitForTimeout(300);
+  const shown = await page.$eval(`text.nebula-label[data-nebula="${n}"]`, (t) => ({ crowded: t.classList.contains('crowded'), name: t.firstChild.textContent.trim() }));
+  assert.strictEqual(shown.crowded, false, 'the tap shows the name');
+  assert.strictEqual((await counts()).dots, before.dots - 1);  // its dot gives way to the name
+  assert.strictEqual(await camOf(page), 'translate(0 0) scale(1)');  // showing a name doesn't fly
+  await page.dispatchEvent(`text.nebula-label[data-nebula="${n}"]`, 'click');
+  await page.waitForTimeout(900);
+  assert.notStrictEqual(await camOf(page), 'translate(0 0) scale(1)');  // the name flies there, as before
+  assert.ok((await page.$eval('.hud', (h) => h.textContent)).toUpperCase().includes(shown.name));
+});
+
 test('nebulas: a link with &nebula= opens on that nebula', async (page) => {
   const body = withNebulas();
   await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
