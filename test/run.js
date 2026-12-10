@@ -409,6 +409,35 @@ test('nebula names: a "NAME · COMMANDER" next to its plain NAME is left out ("D
   assert.deepStrictEqual(out, [1]);
 });
 
+test('nebula names: a repeat is named after all when its plain twin is crowded or off-screen (Tess, #37)', async (page) => {
+  if (page.url() === 'about:blank') await page.goto(`http://localhost:${server.address().port}/blank`);
+  const out = await page.evaluate(async () => {
+    const { placeNames } = await import('/src/labels.js');
+    const crowd = [
+      { x: 200, y: 200, text: 'THE BIG BLOCKER' },  // drawn first: the plain twin under it comes back crowded
+      { x: 200, y: 200, text: 'THE ENCHANTRESS GARDEN' },
+      { x: 260, y: 300, text: 'THE ENCHANTRESS GARDEN · TOM BOMBADIL' },
+    ];
+    // a twin that only crowds at every nudge: block all of them with reserved boxes around (200, 200)
+    const reserved = [{ x0: 0, x1: 400, y0: 100, y1: 260 }];
+    const a = placeNames(crowd, 3, 12, 800, 800, reserved).map((p) => p.crowded);
+    const off = [
+      { x: -100, y: 300, text: 'THE ENCHANTRESS GARDEN' },  // off the left edge
+      { x: 60, y: 300, text: 'THE ENCHANTRESS GARDEN · TOM BOMBADIL' },
+    ];
+    const b = placeNames(off, 2, 12, 800, 800).map((p) => p.crowded);
+    const near = [
+      { x: 300, y: 300, text: 'THE ENCHANTRESS GARDEN' },
+      { x: 340, y: 330, text: 'THE ENCHANTRESS GARDEN · TOM BOMBADIL' },
+    ];
+    const c = placeNames(near, 2, 12, 800, 800).map((p) => p.crowded);
+    return { a, b, c };
+  });
+  assert.deepStrictEqual(out.a.slice(1), [true, false]);  // the twin is crowded, so the repeat names the cloud
+  assert.deepStrictEqual(out.b, [false, false]);  // the twin is off-screen, so the repeat is placed
+  assert.deepStrictEqual(out.c, [false, true]);  // the twin is drawn: the repeat stays hidden
+});
+
 test('nebulas: one baked layer replaces the SVG stars, labels at galaxy scale, the card names the nebula', async (page) => {
   const body = withNebulas();
   await page.route('**/api/decks/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));

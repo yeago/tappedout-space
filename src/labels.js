@@ -43,3 +43,26 @@ export const sameNameRepeats = (items) => {
   });
   return out;
 };
+
+// Places nebula names (the first `named` items) and then region names, leaving out sameNameRepeats. Tess (#37): a
+// repeat is only safe to hide if its plain twin was really drawn; when the twin came back crowded or off-screen, the
+// repeat is placed after all (appended, so everything placed before keeps its spot). Returns one { dy, crowded } per item.
+const drawnOnScreen = ({ x, y }, width, height) => x >= 0 && x <= width && y >= 0 && y <= height;
+export const placeNames = (items, named, px, width = Infinity, height = Infinity, reserved = []) => {
+  const repeats = sameNameRepeats(items.slice(0, named));
+  const order = items.map((_, i) => i).filter((i) => !repeats.has(i));
+  let placed = placeLabels(order.map((i) => items[i]), px, width, height, reserved);
+  if (repeats.size) {
+    const drawn = order.filter((i, k) => i < named && !placed[k].crowded && drawnOnScreen(items[i], width, height));
+    const rep = [...repeats];
+    const still = sameNameRepeats([...drawn, ...rep].map((i) => items[i]));
+    const rescued = rep.filter((_, r) => !still.has(drawn.length + r));
+    if (rescued.length) {
+      order.push(...rescued);
+      placed = placeLabels(order.map((i) => items[i]), px, width, height, reserved);
+    }
+  }
+  const all = items.map(() => ({ dy: 0, crowded: true }));
+  order.forEach((i, k) => { all[i] = placed[k]; });
+  return all;
+};
