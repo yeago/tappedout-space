@@ -132,6 +132,7 @@ export const Svg = ({ bySlug, data, width, height, insetLeft = 0, focused, focus
     [unhighlight]
   );
   const [revealed, setRevealed] = useState(null);  // the unnamed nebula whose name a tap on its dot is showing
+  useEffect(() => { setRevealed(null); }, [data.nebulas]);  // nebula numbers are per dataset (Tess, #38)
   const click = useCallback(
     e => {
       e.preventDefault();
