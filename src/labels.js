@@ -24,3 +24,45 @@ export const placeLabels = (items, px, width = Infinity, height = Infinity, rese
   });
 };
 
+
+// "Duplicate names" (the user, 2026-12-10, a phone shot of the EDH galaxy): finer nebulas that share a display name get
+// their lead commander added on the server ("THE ENCHANTRESS GARDEN" and "THE ENCHANTRESS GARDEN · TOM BOMBADIL",
+// tapped/deck/nebulas_core.py unique_names), and they usually sit side by side, so both names were drawn a line
+// apart. A "NAME · EXTRA" label is left out while the plain "NAME" label is drawn within SAME_NAME_PX of it on screen:
+// it still shows on hover, and once zoomed in far enough that the two stand apart. items: [{ x, y, text }] in screen
+// px, in drawing order. Returns the set of indexes to leave out.
+export const SAME_NAME_PX = 240;
+export const sameNameRepeats = (items) => {
+  const out = new Set();
+  items.forEach((it, i) => {
+    const text = it.text || "";
+    const cut = text.indexOf(" · ");
+    if (cut < 0) return;
+    const base = text.slice(0, cut);
+    if (items.some((other, j) => j !== i && other.text === base && Math.hypot(other.x - it.x, other.y - it.y) < SAME_NAME_PX)) out.add(i);
+  });
+  return out;
+};
+
+// Places nebula names (the first `named` items) and then region names, leaving out sameNameRepeats. Tess (#37): a
+// repeat is only safe to hide if its plain twin was really drawn; when the twin came back crowded or off-screen, the
+// repeat is placed after all (appended, so everything placed before keeps its spot). Returns one { dy, crowded } per item.
+const drawnOnScreen = ({ x, y }, width, height) => x >= 0 && x <= width && y >= 0 && y <= height;
+export const placeNames = (items, named, px, width = Infinity, height = Infinity, reserved = []) => {
+  const repeats = sameNameRepeats(items.slice(0, named));
+  const order = items.map((_, i) => i).filter((i) => !repeats.has(i));
+  let placed = placeLabels(order.map((i) => items[i]), px, width, height, reserved);
+  if (repeats.size) {
+    const drawn = order.filter((i, k) => i < named && !placed[k].crowded && drawnOnScreen(items[i], width, height));
+    const rep = [...repeats];
+    const still = sameNameRepeats([...drawn, ...rep].map((i) => items[i]));
+    const rescued = rep.filter((_, r) => !still.has(drawn.length + r));
+    if (rescued.length) {
+      order.push(...rescued);
+      placed = placeLabels(order.map((i) => items[i]), px, width, height, reserved);
+    }
+  }
+  const all = items.map(() => ({ dy: 0, crowded: true }));
+  order.forEach((i, k) => { all[i] = placed[k]; });
+  return all;
+};

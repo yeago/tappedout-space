@@ -253,8 +253,8 @@ export const NebulaLayer = ({ layer, xScale, yScale, zoomLevel, hidden }) => {
 // level names nebulas (biggest first, fewer close in), names are clickable (they fly there), and they're placed
 // without overlapping: a name that collides is nudged up or down a line, and if it still collides it hides (the
 // smaller nebula's), showing on hover or once you zoom in. Names grow a little as the camera zooms in.
-export { LABEL_PX, labelPx, placeLabels } from "./labels.js";
-import { labelPx, placeLabels } from "./labels.js";
+export { LABEL_PX, labelPx, placeLabels, placeNames, sameNameRepeats, SAME_NAME_PX } from "./labels.js";
+import { labelPx, placeNames } from "./labels.js";
 
 // A nebula in the URL hash (#deck?zoom=2&nebula=the-zombie-horde): Django's slugify of its name, so the deck page's
 // "In <nebula>" link (space_card.html, `|slugify`) and the map agree ("The Elf's Wood" -> "the-elfs-wood").
@@ -304,10 +304,12 @@ export const NebulaLabels = ({ nebulas, xScale, yScale, zoomLevel, scale, camSca
     ...shown.map((n) => ({ at: n.label, text: labelText(n) })),
     ...regions.map((r) => ({ at: r.label, text: r.name || "", px: px * REGION_PX_RATIO })),
   ];
-  const all = toScreen
-    ? placeLabels(items.map(({ at, text, px: own }) => { const [x, y] = toScreen(xScale(at[0]), yScale(at[1])); return { x, y, text, px: own }; }), px, width, height,
-      controlBoxes(width, (nebulas.nebulas || []).length > 0))
-    : items.map(() => ({ dy: 0, crowded: false }));
+  let all = items.map(() => ({ dy: 0, crowded: false }));
+  if (toScreen) {
+    const onScreen = items.map(({ at, text, px: own }) => { const [x, y] = toScreen(xScale(at[0]), yScale(at[1])); return { x, y, text, px: own }; });
+    // a "NAME · EXTRA" next to its drawn plain "NAME" is left out (labels.js placeNames): hidden, hover shows it
+    all = placeNames(onScreen, shown.length, px, width, height, controlBoxes(width, (nebulas.nebulas || []).length > 0));
+  }
   const places = all.slice(0, shown.length), regionPlaces = all.slice(shown.length);
   const tiny = level >= TINY_FROM_ZOOM ? (nebulas.tiny || []) : [];
   const fade = CLOUD_OPACITY[level] >= 0.3 ? 0.8 : 0.6;  // close in, the names are signposts over the decks
